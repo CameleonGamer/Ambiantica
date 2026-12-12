@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiantica",
+  "version": "${version}",
+  "name": "Ambiantica",
+  "description": "In-game node-based visual shader studio for Minecraft & Iris Shaders.",
+  "authors": [
+    "Chomfy"
+  ],
+  "contact": {
+    "homepage": "https://github.com/CameleonGamer/Ambiantica",
+    "sources": "https://github.com/CameleonGamer/Ambiantica",
+    "issues": "https://github.com/CameleonGamer/Ambiantica/issues"
+  },
+  "license": "LicenseRef-Ambiantica",
+  "icon": "Logo.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.ambiantica.fabric.AmbianticaClient"
+    ]
+  },
+  "mixins": [
+    "ambiantica.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "iris": ">=1.7.0"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}

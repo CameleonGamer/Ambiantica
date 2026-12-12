@@ -1,0 +1,149 @@
+plugins {
+    id 'fabric-loom' version '1.16.3'
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    mavenCentral()
+    maven { name = "Fabric"; url = "https://maven.fabricmc.net/" }
+    maven { name = "Terraformers"; url = "https://maven.terraformersmc.com/" }
+    maven { name = "Modrinth"; url = "https://api.modrinth.com/maven" }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    // Test Client runtime dependencies: Iris Shaders, Sodium & Mod Menu
+    modLocalRuntime "maven.modrinth:iris:1.8.14-beta.1+1.21.1-fabric"
+    modLocalRuntime "maven.modrinth:sodium:mc1.21.1-0.8.13-fabric"
+    modLocalRuntime "maven.modrinth:modmenu:11.0.5"
+    localRuntime fileTree(dir: 'libs', include: ['*.jar'])
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property "version", project.version
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+    it.options.encoding = "UTF-8"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+    withSourcesJar()
+}
+
+jar {
+    from("LICENSE", "NOTICE")
+}
+
+tasks.named("sourcesJar") {
+    from("LICENSE", "NOTICE")
+}
+
+test {
+    useJUnitPlatform()
+}
+
+task extractIrisLibs {
+    doLast {
+        delete fileTree(dir: 'libs', include: ['antlr4-runtime-*.jar', 'glsl-transformer-*.jar', 'jcpp-*.jar'])
+        configurations.modLocalRuntime.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+            if (artifact.name.contains("iris")) {
+                copy {
+                    from zipTree(artifact.file).matching {
+                        include "META-INF/jars/antlr4-runtime-*.jar"
+                        include "META-INF/jars/glsl-transformer-*.jar"
+                        include "META-INF/jars/jcpp-*.jar"
+                    }
+                    into "libs"
+                    eachFile { f -> f.path = f.name }
+                    includeEmptyDirs = false
+                }
+            }
+        }
+    }
+}
+
+task fixIrisDevRefmap {
+    doLast {
+        def runtimeJars = (configurations.runtimeClasspath.files + fileTree(dir: file(".gradle/loom-cache/remapped_mods"), include: "**/*.jar").files)
+                .findAll { it.exists() && it.name.endsWith(".jar") }
+                .unique()
+
+        runtimeJars.findAll { it.name.contains("iris") }.each { File jarFile ->
+            try (def fs = java.nio.file.FileSystems.newFileSystem(jarFile.toPath(), (ClassLoader) null)) {
+                def refPath = fs.getPath("iris.refmap.json")
+                if (java.nio.file.Files.exists(refPath)) {
+                    def root = new groovy.json.JsonSlurper().parseText(java.nio.file.Files.readString(refPath))
+                    def containers = []
+                    if (root?.mappings instanceof Map) containers << (root.mappings as Map)
+                    if (root?.data instanceof Map) {
+                        (root.data as Map).values().each { v -> if (v instanceof Map) containers << (v as Map) }
+                    }
+                    boolean changed = false
+                    for (Map container : containers) {
+                        def levelMap = container.get("net/irisshaders/iris/mixin/MixinLevelRenderer") as Map
+                        if (levelMap != null && !levelMap.containsKey("Lnet/minecraft/client/render/WorldRenderer;renderWeather")) {
+                            def target = levelMap.get("Lnet/minecraft/client/renderer/LevelRenderer;renderSnowAndRain(Lnet/minecraft/client/renderer/LightTexture;FDDD)V")
+                            if (target != null) {
+                                levelMap.put("Lnet/minecraft/client/render/WorldRenderer;renderWeather", target)
+                                changed = true
+                            }
+                        }
+                        def armorMap = container.get("net/irisshaders/iris/mixin/entity_render_context/MixinHumanoidArmorLayer") as Map
+                        if (armorMap != null && !armorMap.containsKey("Lnet/minecraft/client/render/entity/feature/ArmorFeatureRenderer;renderArmor")) {
+                            def target = armorMap.get("Lnet/minecraft/client/renderer/entity/layers/HumanoidArmorLayer;renderArmorPiece(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;ILnet/minecraft/client/model/HumanoidModel;)V")
+                            if (target != null) {
+                                armorMap.put("Lnet/minecraft/client/render/entity/feature/ArmorFeatureRenderer;renderArmor", target)
+                                changed = true
+                            }
+                        }
+                    }
+                    if (changed) {
+                        java.nio.file.Files.writeString(refPath, groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(root)))
+                    }
+                }
+            }
+        }
+
+        // Allow Sodium BakedQuadMixin.getColorIndex() (Mojmap name != Yarn BakedQuad.getColorIndex) in Yarn dev runClient
+        runtimeJars.findAll { it.name.contains("sodium") }.each { File jarFile ->
+            try (def fs = java.nio.file.FileSystems.newFileSystem(jarFile.toPath(), (ClassLoader) null)) {
+                def mixPath = fs.getPath("sodium-fabric.mixins.json")
+                if (java.nio.file.Files.exists(mixPath)) {
+                    def root = new groovy.json.JsonSlurper().parseText(java.nio.file.Files.readString(mixPath))
+                    if (root?.overwrites instanceof Map && root.overwrites.requireAnnotations == true) {
+                        root.overwrites.requireAnnotations = false
+                        java.nio.file.Files.writeString(mixPath, groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(root)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+tasks.named('runClient') {
+    dependsOn extractIrisLibs, fixIrisDevRefmap
+}

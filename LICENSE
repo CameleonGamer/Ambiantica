@@ -1,0 +1,88 @@
+Ambiantica Attribution, Modification & AI Provenance License (v1.0)
+====================================================================
+
+Copyright (c) 2025-2026 CameleonGamer (Chomfy)
+Official Source Repository: https://github.com/CameleonGamer/Ambiantica
+
+--------------------------------------------------------------------
+1. GRANT OF RIGHTS
+--------------------------------------------------------------------
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of this software and associated documentation files (the
+"Software"), to use, copy, inspect, modify, merge, publish, compile,
+distribute, and create derivative works or adaptations of the Software,
+subject strictly to all conditions set forth in Sections 2, 3, and 4 below.
+
+--------------------------------------------------------------------
+2. MANDATORY NOTICE OF MODIFICATION (ALL MODIFIED WORKS)
+--------------------------------------------------------------------
+You are free to modify the source code of this Software, provided that ALL
+of the following conditions are satisfied whenever you distribute, publish,
+or host a modified version, fork, port, or derivative build (in source or
+compiled binary form):
+
+  (a) You MUST clearly preserve the above copyright notice, this LICENSE
+      file, the NOTICE file, and the link to the official GitHub repository:
+      https://github.com/CameleonGamer/Ambiantica
+
+  (b) You MUST add prominent notices stating that the source code has been
+      modified from the original Software:
+        - Inside each modified source file (or in a clearly marked header),
+          indicating what was changed and who made the modification; AND
+        - In the distributed project's README, changelog, and release page
+          (e.g., GitHub, Modrinth, CurseForge).
+
+--------------------------------------------------------------------
+3. MANDATORY AI DISCLOSURE & ORIGINAL REPOSITORY ATTRIBUTION
+   (FOR AI-MODIFIED CODE AND AI-GENERATED RECREATIONS / DERIVATIVES)
+--------------------------------------------------------------------
+If ANY Artificial Intelligence (AI), Large Language Model (LLM), code
+generation system, or autonomous software agent writes, edits, refactors,
+adapts, translates, or RECREATES (in whole or in substantial part, including
+reimplementations derived from studying or referencing this Software):
+
+  (a) EXPLICIT IN-CODE DISCLOSURE:
+      The AI system or its operator MUST include an explicit, unmistakable
+      notice directly inside the modified or recreated source code (for
+      example in top-of-file docstrings/comments) stating:
+        1. That the code was modified, assisted, or recreated by an AI; AND
+        2. That the original implementation, architecture, and source code
+           originate from the official Ambiantica GitHub repository:
+           https://github.com/CameleonGamer/Ambiantica
+
+  (b) EXPLICIT PROJECT-LEVEL & RELEASE DISCLOSURE:
+      Any repository, README, mod metadata (`fabric.mod.json`), changelog,
+      or platform page (Modrinth, CurseForge, GitHub) publishing such an
+      AI-modified fork or AI-recreated mod MUST explicitly declare that an
+      AI modified or recreated the code AND credit the original Ambiantica
+      GitHub repository (https://github.com/CameleonGamer/Ambiantica).
+
+  (c) Removal, hiding, or obfuscation of AI modification/recreation
+      notices or original repository provenance is strictly prohibited.
+
+--------------------------------------------------------------------
+4. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+--------------------------------------------------------------------
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+See the accompanying NOTICE file for third-party font attributions (DejaVu Fonts).
+
+====================================================================
+RESUME INFORMATIF EN FRANCAIS (seul le texte ci-dessus fait foi)
+====================================================================
+- Vous pouvez librement utiliser, etudier, modifier et redistribuer le code
+  source d'Ambiantica.
+- Toute version modifiee DOIT conserver cette licence et mentionner
+  clairement que le code source a ete modifie (dans les fichiers modifies et
+  dans la description/README de la publication).
+- Si une IA modifie ce code ou recree/reimplemente le mod a partir de ce
+  projet, l'IA DOIT l'indiquer explicitement dans le code modifie/cree
+  (commentaires en tete de fichier) ainsi que dans la documentation du projet,
+  en precisant clairement que le code d'origine provient du depot GitHub
+  d'Ambiantica : https://github.com/CameleonGamer/Ambiantica

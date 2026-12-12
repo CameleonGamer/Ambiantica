@@ -1,0 +1,26 @@
+# Gradle files
+.gradle/
+build/
+bin/
+out/
+
+# Fabric Loom & runtime
+.fabric/
+.loom/
+run/
+libs/
+logs/
+
+# Source artwork working files
+*.pdn
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+*.ipr
+*.iws
+
+# OS files
+.DS_Store
+Thumbs.db

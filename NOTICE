@@ -1,0 +1,23 @@
+Ambiantica — Legal & Third-Party Notices
+========================================
+
+Original Project: Ambiantica (Visual Shader Studio for Minecraft & Iris)
+Copyright (c) 2025-2026 CameleonGamer (Chomfy)
+Official GitHub Repository: https://github.com/CameleonGamer/Ambiantica
+
+Modification & AI Attribution Reminder:
+Any modified redistribution MUST clearly declare that the source code was modified.
+Any AI-modified code or AI-assisted recreation/reimplementation MUST explicitly
+state in its source code comments and documentation that it was generated/modified
+by AI and that the original source originates from:
+https://github.com/CameleonGamer/Ambiantica
+
+--------------------------------------------------------------------
+Third-Party Assets Included in Ambiantica
+--------------------------------------------------------------------
+1. DejaVu Fonts (assets/ambiantica/font/dejavu_sans.ttf, dejavu_sans_mono.ttf)
+   Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved.
+   Bitstream Vera is a trademark of Bitstream, Inc.
+   Copyright (c) 2006 by Tavmjong Bah. All Rights Reserved.
+   DejaVu changes are in public domain.
+   See Bitstream Vera / DejaVu license terms: https://dejavu-fonts.github.io/License.html
