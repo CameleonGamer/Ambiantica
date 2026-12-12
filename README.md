@@ -35,6 +35,22 @@
 
 ---
 
+## 📸 Screenshots
+
+| Studio & Live Inspector (`Vibrant 3D Shadows`) | Theme & Accent Customization |
+|---|---|
+| ![Ambiantica Studio Overview](docs/images/studio-overview.png) | ![Studio Preferences and Themes](docs/images/settings-themes.png) |
+
+| Quick-Add Menu (`Cyberpunk Neon & Bloom`) | GLSL & Iris Diagnostics |
+|---|---|
+| ![Quick Add Popup](docs/images/quickadd-cyberpunk.png) | ![GLSL and Iris Diagnostics](docs/images/glsl-diagnostics.png) |
+
+| In-World: Vibrant 3D Shadows & Water | In-World: Cyberpunk Neon & Bloom |
+|---|---|
+| ![Vibrant 3D Shadows Preview](docs/images/world-vibrant-shaders.png) | ![Cyberpunk Neon Preview](docs/images/world-cyberpunk-bloom.png) |
+
+---
+
 ## 🎛️ Node Library (117 Nodes across 11 Categories)
 
 | Category | Examples |
@@ -92,7 +108,7 @@ Requires **Java 21**:
 
 ## 📜 License & AI Attribution Policy
 
-Ambiantica is released under the **[Ambiantica Attribution, Modification & AI Provenance License (v1.0)](LICENSE)**:
+Ambiantica is released under the **[Ambiantica Attribution, Modification & AI Provenance License (v1.0)](LICENSE)** (**note:** Ambiantica was coded entirely by AI):
 
 - **Modification Allowed**: You are free to study, fork, and modify the source code.
 - **Modification Notice Required**: Any modified distribution MUST clearly state in modified source files and in its README / release description that the code was modified.

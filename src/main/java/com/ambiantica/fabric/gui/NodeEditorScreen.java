@@ -162,14 +162,19 @@ public class NodeEditorScreen extends Screen {
 
         ui.hoveredPaletteNode = null;
 
-        // 2. Collapsible Left (T) & Right (N) Docked Blender Panels
+        // 2. Collapsible Left (T) & Right (N) Docked Blender Panels + Top Toolbar (elevated Z over shadowed node text)
+        context.getMatrices().push();
+        context.getMatrices().translate(0.0f, 0.0f, 20.0f);
         panelsView.renderLeftPanel(context, this.textRenderer, mouseX, mouseY, this.height);
         panelsView.renderRightPanel(context, this.textRenderer, mouseX, mouseY, this.width, this.height);
 
         // 3. Top Header Bar
         panelsView.renderTopToolbar(context, this.textRenderer, mouseX, mouseY, this.width);
+        context.getMatrices().pop();
 
-        // 4. Overlays / Popups / Modals
+        // 4. Overlays / Popups / Modals (elevated Z above panels & canvas)
+        context.getMatrices().push();
+        context.getMatrices().translate(0.0f, 0.0f, 100.0f);
         if (ui.isPresetDropdownOpen) {
             modalsView.renderPresetDropdown(context, this.textRenderer, mouseX, mouseY, this.height);
         } else if (ui.isOptionDropdownOpen) {
@@ -191,8 +196,12 @@ public class NodeEditorScreen extends Screen {
         } else if (pm.isShowHoverTooltips()) {
             panelsView.renderNodeHoverTooltip(context, this.textRenderer, this.width, this.height);
         }
+        context.getMatrices().pop();
 
+        context.getMatrices().push();
+        context.getMatrices().translate(0.0f, 0.0f, 160.0f);
         modalsView.renderStatusToast(context, this.textRenderer, this.width, this.height);
+        context.getMatrices().pop();
     }
 
     private void syncNodeWidgets() {
