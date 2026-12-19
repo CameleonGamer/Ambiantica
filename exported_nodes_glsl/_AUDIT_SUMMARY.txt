@@ -1,0 +1,8 @@
+Ambiantica Per-Node GLSL Export & Syntax Audit Summary
+======================================================
+Total nodes exported : 117
+Total variants tested: 348
+Total compile errors : 0
+Total parse issues   : 0
+
+No compile or GLSL parse issues detected across all exported nodes and variants.

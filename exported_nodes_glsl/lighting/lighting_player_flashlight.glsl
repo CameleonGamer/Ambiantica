@@ -1,0 +1,228 @@
+/*
+ * =====================================================================
+ * Ambiantica Node GLSL Export
+ * =====================================================================
+ * Node Title             : Player Flashlight Beam
+ * Type ID                : lighting_player_flashlight
+ * Category               : LIGHTING
+ * Java Source            : src/main/java/com/ambiantica/nodes/impl/PlayerFlashlightNode.java
+ * Requires Isolated Pass : false
+ * Compile Status         : OK
+ * GLSL Parse Audit       : OK (0 issues)
+ * Mode Variants Tested   : 0
+ *
+ * INPUT PINS (6):
+ *   - color | "Scene Color" | COLOR (vec4) | default = baseColor
+ *   - lightColor | "Beam Color" | COLOR (vec4) | default = vec4(1.0, 0.92, 0.78, 1.0)
+ *   - intensity | "Beam Brightness" | FLOAT (float) | default = 1.15
+ *   - range | "Range (Meters)" | FLOAT (float) | default = 24.0
+ *   - coneAngle | "Beam Width" | FLOAT (float) | default = 0.35
+ *   - softEdge | "Edge Softness" | FLOAT (float) | default = 0.35
+ *
+ * OUTPUT PINS (2):
+ *   - out | "Result" | COLOR (vec4) => res_flsh_n
+ *   - beamMask | "Beam Mask (0..1)" | FLOAT (float) => flsh_m_n
+ *
+ * DEFAULT PROPERTIES:
+ *   (none)
+ * Note: Shared passthrough composite.vsh / final.vsh / final.fsh are in _STANDARD_TEMPLATES.glsl
+ */
+
+// =====================================================================
+// SECTION 1: DIRECT NODE EMISSION (DEFAULT)
+// =====================================================================
+// --- Node Helper Functions ---
+vec3 flashViewNormal(vec2 coord, float depth) {
+    if (depth >= 0.999995) return vec3(0.0, 0.0, 1.0);
+    vec2 texel = vec2(1.0 / max(viewWidth, 1.0), 1.0 / max(viewHeight, 1.0));
+    vec4 pC = gbufferProjectionInverse * vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec3 posC = abs(pC.w) > 0.0001 ? (pC.xyz / pC.w) : vec3(0.0, 0.0, -1.0);
+
+    float dR = texture2D(depthtex0, coord + vec2(texel.x, 0.0)).r;
+    float dL = texture2D(depthtex0, coord - vec2(texel.x, 0.0)).r;
+    vec3 dx;
+    if (abs(dR - depth) <= abs(depth - dL) && dR < 0.999995) {
+        vec4 pR = gbufferProjectionInverse * vec4((coord + vec2(texel.x, 0.0)) * 2.0 - 1.0, dR * 2.0 - 1.0, 1.0);
+        vec3 posR = abs(pR.w) > 0.0001 ? (pR.xyz / pR.w) : posC;
+        dx = posR - posC;
+    } else if (dL < 0.999995) {
+        vec4 pL = gbufferProjectionInverse * vec4((coord - vec2(texel.x, 0.0)) * 2.0 - 1.0, dL * 2.0 - 1.0, 1.0);
+        vec3 posL = abs(pL.w) > 0.0001 ? (pL.xyz / pL.w) : posC;
+        dx = posC - posL;
+    } else {
+        dx = vec3(0.001, 0.0, 0.0);
+    }
+
+    float dU = texture2D(depthtex0, coord + vec2(0.0, texel.y)).r;
+    float dD = texture2D(depthtex0, coord - vec2(0.0, texel.y)).r;
+    vec3 dy;
+    if (abs(dU - depth) <= abs(depth - dD) && dU < 0.999995) {
+        vec4 pU = gbufferProjectionInverse * vec4((coord + vec2(0.0, texel.y)) * 2.0 - 1.0, dU * 2.0 - 1.0, 1.0);
+        vec3 posU = abs(pU.w) > 0.0001 ? (pU.xyz / pU.w) : posC;
+        dy = posU - posC;
+    } else if (dD < 0.999995) {
+        vec4 pD = gbufferProjectionInverse * vec4((coord - vec2(0.0, texel.y)) * 2.0 - 1.0, dD * 2.0 - 1.0, 1.0);
+        vec3 posD = abs(pD.w) > 0.0001 ? (pD.xyz / pD.w) : posC;
+        dy = posC - posD;
+    } else {
+        dy = vec3(0.0, 0.001, 0.0);
+    }
+
+    vec3 n = cross(dx, dy);
+    return (dot(n, n) > 1e-10) ? normalize(n) : vec3(0.0, 0.0, 1.0);
+}
+
+vec3 flashViewPos(vec2 coord, float depth) {
+    vec4 clip = vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 view = gbufferProjectionInverse * clip;
+    return abs(view.w) > 0.0001 ? (view.xyz / view.w) : vec3(0.0, 0.0, -1.0);
+}
+
+float evalFlashlightBeam(vec2 coord, float depth, float rangeM, float coneW, float soft) {
+    if (depth >= 0.999995 || rangeM <= 0.1) return 0.0;
+    vec3 vPos = flashViewPos(coord, depth);
+    float dist = length(vPos);
+    if (dist >= rangeM || dist < 0.1) return 0.0;
+
+    vec3 vDir = vPos / dist;
+    float radialAng = length(vDir.xy / max(-vDir.z, 0.15));
+    float outerR = max(coneW, 0.05) * (1.0 + soft * 0.85);
+    float spot = 1.0 - smoothstep(coneW * (1.0 - soft * 0.5), outerR, radialAng);
+    if (spot <= 0.001) return 0.0;
+
+    vec3 vN = flashViewNormal(coord, depth);
+    float facing = clamp(dot(vN, -vDir) * 0.7 + 0.3, 0.15, 1.0);
+    float distFade = pow(clamp(1.0 - dist / max(rangeM, 0.5), 0.0, 1.0), 1.65);
+    return clamp(spot * facing * distFade * smoothstep(0.2, 0.9, dist), 0.0, 1.0);
+}
+
+// --- Node Statements (inside main()) ---
+float flsh_m_n = evalFlashlightBeam(uv, rawDepth, 24.0, 0.35, 0.35);
+vec4 res_flsh_n = vec4((baseColor).rgb + (baseColor).rgb * (vec4(1.0, 0.92, 0.78, 1.0)).rgb * (flsh_m_n * max(1.15, 0.0)), (baseColor).a);
+
+// --- Output Pin Expressions ---
+// out out (vec4) = res_flsh_n
+// out beamMask (float) = flsh_m_n
+
+// =====================================================================
+// GENERATED FILE (DEFAULT): shaders/composite.fsh
+// =====================================================================
+/*
+ * Generated by Ambiantica Shader Studio for Iris / Minecraft
+ * Shader: Node_lighting_player_flashlight (Pass 1/1)
+ */
+
+#version 330 compatibility
+
+/* DRAWBUFFERS:0 */
+
+// --- Iris / Minecraft Standard Uniforms ---
+uniform sampler2D colortex0;
+uniform sampler2D depthtex0;
+uniform float viewWidth;
+uniform float viewHeight;
+uniform float aspectRatio;
+uniform float near;
+uniform float far;
+uniform float frameTimeCounter;
+uniform int worldTime;
+uniform vec3 sunPosition;
+uniform vec3 moonPosition;
+uniform vec3 upPosition;
+uniform vec3 cameraPosition;
+uniform float rainStrength;
+uniform mat4 gbufferProjection;
+uniform mat4 gbufferProjectionInverse;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 texcoord;
+
+// --- Helper Functions ---
+vec3 flashViewNormal(vec2 coord, float depth) {
+    if (depth >= 0.999995) return vec3(0.0, 0.0, 1.0);
+    vec2 texel = vec2(1.0 / max(viewWidth, 1.0), 1.0 / max(viewHeight, 1.0));
+    vec4 pC = gbufferProjectionInverse * vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec3 posC = abs(pC.w) > 0.0001 ? (pC.xyz / pC.w) : vec3(0.0, 0.0, -1.0);
+
+    float dR = texture2D(depthtex0, coord + vec2(texel.x, 0.0)).r;
+    float dL = texture2D(depthtex0, coord - vec2(texel.x, 0.0)).r;
+    vec3 dx;
+    if (abs(dR - depth) <= abs(depth - dL) && dR < 0.999995) {
+        vec4 pR = gbufferProjectionInverse * vec4((coord + vec2(texel.x, 0.0)) * 2.0 - 1.0, dR * 2.0 - 1.0, 1.0);
+        vec3 posR = abs(pR.w) > 0.0001 ? (pR.xyz / pR.w) : posC;
+        dx = posR - posC;
+    } else if (dL < 0.999995) {
+        vec4 pL = gbufferProjectionInverse * vec4((coord - vec2(texel.x, 0.0)) * 2.0 - 1.0, dL * 2.0 - 1.0, 1.0);
+        vec3 posL = abs(pL.w) > 0.0001 ? (pL.xyz / pL.w) : posC;
+        dx = posC - posL;
+    } else {
+        dx = vec3(0.001, 0.0, 0.0);
+    }
+
+    float dU = texture2D(depthtex0, coord + vec2(0.0, texel.y)).r;
+    float dD = texture2D(depthtex0, coord - vec2(0.0, texel.y)).r;
+    vec3 dy;
+    if (abs(dU - depth) <= abs(depth - dD) && dU < 0.999995) {
+        vec4 pU = gbufferProjectionInverse * vec4((coord + vec2(0.0, texel.y)) * 2.0 - 1.0, dU * 2.0 - 1.0, 1.0);
+        vec3 posU = abs(pU.w) > 0.0001 ? (pU.xyz / pU.w) : posC;
+        dy = posU - posC;
+    } else if (dD < 0.999995) {
+        vec4 pD = gbufferProjectionInverse * vec4((coord - vec2(0.0, texel.y)) * 2.0 - 1.0, dD * 2.0 - 1.0, 1.0);
+        vec3 posD = abs(pD.w) > 0.0001 ? (pD.xyz / pD.w) : posC;
+        dy = posC - posD;
+    } else {
+        dy = vec3(0.0, 0.001, 0.0);
+    }
+
+    vec3 n = cross(dx, dy);
+    return (dot(n, n) > 1e-10) ? normalize(n) : vec3(0.0, 0.0, 1.0);
+}
+
+
+vec3 flashViewPos(vec2 coord, float depth) {
+    vec4 clip = vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 view = gbufferProjectionInverse * clip;
+    return abs(view.w) > 0.0001 ? (view.xyz / view.w) : vec3(0.0, 0.0, -1.0);
+}
+
+
+float evalFlashlightBeam(vec2 coord, float depth, float rangeM, float coneW, float soft) {
+    if (depth >= 0.999995 || rangeM <= 0.1) return 0.0;
+    vec3 vPos = flashViewPos(coord, depth);
+    float dist = length(vPos);
+    if (dist >= rangeM || dist < 0.1) return 0.0;
+
+    vec3 vDir = vPos / dist;
+    float radialAng = length(vDir.xy / max(-vDir.z, 0.15));
+    float outerR = max(coneW, 0.05) * (1.0 + soft * 0.85);
+    float spot = 1.0 - smoothstep(coneW * (1.0 - soft * 0.5), outerR, radialAng);
+    if (spot <= 0.001) return 0.0;
+
+    vec3 vN = flashViewNormal(coord, depth);
+    float facing = clamp(dot(vN, -vDir) * 0.7 + 0.3, 0.15, 1.0);
+    float distFade = pow(clamp(1.0 - dist / max(rangeM, 0.5), 0.0, 1.0), 1.65);
+    return clamp(spot * facing * distFade * smoothstep(0.2, 0.9, dist), 0.0, 1.0);
+}
+
+
+void main() {
+    vec2 uv = texcoord.st;
+    vec4 baseColor = texture2D(colortex0, uv);
+    float rawDepth = texture2D(depthtex0, uv).r;
+
+    // --- Node Evaluations ---
+    vec4 tex_tex = texture2D(colortex0, uv);
+    float flsh_m_n = evalFlashlightBeam(uv, rawDepth, 24.0, 0.35, 0.35);
+    vec4 res_flsh_n = vec4((tex_tex).rgb + (tex_tex).rgb * (vec4(1.0, 0.92, 0.78, 1.0)).rgb * (flsh_m_n * max(1.15, 0.0)), (tex_tex).a);
+
+    // --- Pass Output ---
+    gl_FragData[0] = res_flsh_n;
+}
+
+// =====================================================================
+// GENERATED FILE (DEFAULT): shaders/shaders.properties
+// =====================================================================
+# Ambiantica Shaderpack Configuration
+# Built for Iris Shaders & OptiFine
+

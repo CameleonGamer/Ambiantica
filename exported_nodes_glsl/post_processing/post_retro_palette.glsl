@@ -1,0 +1,1504 @@
+/*
+ * =====================================================================
+ * Ambiantica Node GLSL Export
+ * =====================================================================
+ * Node Title             : Retro Console Palette
+ * Type ID                : post_retro_palette
+ * Category               : POST_PROCESSING
+ * Java Source            : src/main/java/com/ambiantica/nodes/impl/RetroPaletteNode.java
+ * Requires Isolated Pass : false
+ * Compile Status         : OK
+ * GLSL Parse Audit       : OK (0 issues)
+ * Mode Variants Tested   : 14
+ *
+ * INPUT PINS (4):
+ *   - color | "Scene Color" | COLOR (vec4) | default = baseColor
+ *   - mixAmount | "Palette Mix (0..1)" | FLOAT (float) | default = 1.0
+ *   - ditherAmount | "Ordered Dither" | FLOAT (float) | default = 0.25
+ *   - contrast | "Pre-Contrast" | FLOAT (float) | default = 1.10
+ *
+ * OUTPUT PINS (1):
+ *   - out | "Result" | COLOR (vec4) => res_ret_n
+ *
+ * DEFAULT PROPERTIES:
+ *   - palette = PICO8
+ *   - targetScope = NO_HAND
+ *   - coordSpace = SCREEN
+ * Note: Shared passthrough composite.vsh / final.vsh / final.fsh are in _STANDARD_TEMPLATES.glsl
+ */
+
+// =====================================================================
+// SECTION 1: DIRECT NODE EMISSION (DEFAULT)
+// =====================================================================
+// --- Node Helper Functions ---
+float retroBayer4(vec2 p) {
+    int ix = int(mod(p.x, 4.0));
+    int iy = int(mod(p.y, 4.0));
+    int idx = iy * 4 + ix;
+    float tbl[16] = float[](
+         0.0,  8.0,  2.0, 10.0,
+        12.0,  4.0, 14.0,  6.0,
+         3.0, 11.0,  1.0,  9.0,
+        15.0,  7.0, 13.0,  5.0
+    );
+    return (tbl[idx] / 16.0) - 0.5;
+}
+vec3 getRetroColor(int palMode, int idx) {
+    if (palMode == 2) {
+        if (idx == 0) return vec3(0.0);
+        if (idx == 1) return vec3(0.24, 0.20, 0.65);
+        if (idx == 2) return vec3(0.53, 0.22, 0.20);
+        if (idx == 3) return vec3(0.42, 0.74, 0.78);
+        if (idx == 4) return vec3(0.45, 0.68, 0.31);
+        if (idx == 5) return vec3(0.78, 0.48, 0.24);
+        if (idx == 6) return vec3(0.93, 0.90, 0.48);
+        return vec3(1.0);
+    }
+    if (palMode == 3) {
+        if (idx == 0) return vec3(0.03, 0.02, 0.09);
+        if (idx == 1) return vec3(0.14, 0.06, 0.32);
+        if (idx == 2) return vec3(0.92, 0.10, 0.58);
+        if (idx == 3) return vec3(0.08, 0.78, 0.96);
+        if (idx == 4) return vec3(0.35, 0.96, 0.62);
+        if (idx == 5) return vec3(1.0, 0.76, 0.18);
+        if (idx == 6) return vec3(0.68, 0.55, 1.0);
+        return vec3(0.98, 0.96, 1.0);
+    }
+    if (idx == 0) return vec3(0.0);
+    if (idx == 1) return vec3(0.11, 0.17, 0.33);
+    if (idx == 2) return vec3(0.49, 0.15, 0.33);
+    if (idx == 3) return vec3(0.0, 0.53, 0.32);
+    if (idx == 4) return vec3(0.67, 0.32, 0.21);
+    if (idx == 5) return vec3(1.0, 0.47, 0.66);
+    if (idx == 6) return vec3(0.16, 0.68, 1.0);
+    return vec3(1.0, 0.95, 0.91);
+}
+vec3 evalRetroPalette(vec3 rgb, vec2 patPos, float dither, float contrast, int palMode) {
+    vec3 c = clamp((rgb - 0.5) * contrast + 0.5 + retroBayer4(patPos) * (dither * 0.16), 0.0, 1.0);
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    if (palMode == 0) {
+        int idx = int(clamp(floor(lum * 3.99), 0.0, 3.0));
+        if (idx == 0) return vec3(0.06, 0.22, 0.06);
+        if (idx == 1) return vec3(0.19, 0.38, 0.19);
+        if (idx == 2) return vec3(0.55, 0.67, 0.06);
+        return vec3(0.61, 0.74, 0.06);
+    }
+    if (palMode == 4) {
+        return (lum < 0.25) ? vec3(0.04) : ((lum < 0.55) ? vec3(0.32) : ((lum < 0.80) ? vec3(0.72) : vec3(0.96)));
+    }
+    float bestD = 1e6;
+    vec3 best = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        vec3 cand = getRetroColor(palMode, i);
+        vec3 diff = c - cand;
+        float d2 = dot(diff, diff);
+        if (d2 < bestD) { bestD = d2; best = cand; }
+    }
+    return best;
+}
+
+bool ambTargetMatchDepth(vec2 coord, int mode) {
+    if (mode == 0) return true;
+    float d = texture2D(depthtex0, coord).r;
+    if (mode == 1) return d >= 0.563;
+    if (mode == 2) return d >= 0.563 && d < 0.999995;
+    if (mode == 3) return d >= 0.999995;
+    return true;
+}
+float ambTargetMaskDepth(float d, int mode) {
+    if (mode == 1) return (d >= 0.563) ? 1.0 : 0.0;
+    if (mode == 2) return (d >= 0.563 && d < 0.999995) ? 1.0 : 0.0;
+    if (mode == 3) return (d >= 0.999995) ? 1.0 : 0.0;
+    return 1.0;
+}
+
+// --- Node Statements (inside main()) ---
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 1));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+
+// --- Output Pin Expressions ---
+// out out (vec4) = res_ret_n
+
+// =====================================================================
+// GENERATED FILE (DEFAULT): shaders/composite.fsh
+// =====================================================================
+/*
+ * Generated by Ambiantica Shader Studio for Iris / Minecraft
+ * Shader: Node_post_retro_palette (Pass 1/1)
+ */
+
+#version 330 compatibility
+
+/* DRAWBUFFERS:0 */
+
+// --- Iris / Minecraft Standard Uniforms ---
+uniform sampler2D colortex0;
+uniform sampler2D depthtex0;
+uniform float viewWidth;
+uniform float viewHeight;
+uniform float aspectRatio;
+uniform float near;
+uniform float far;
+uniform float frameTimeCounter;
+uniform int worldTime;
+uniform vec3 sunPosition;
+uniform vec3 moonPosition;
+uniform vec3 upPosition;
+uniform vec3 cameraPosition;
+uniform float rainStrength;
+uniform mat4 gbufferProjection;
+uniform mat4 gbufferProjectionInverse;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 texcoord;
+
+// --- Helper Functions ---
+float retroBayer4(vec2 p) {
+    int ix = int(mod(p.x, 4.0));
+    int iy = int(mod(p.y, 4.0));
+    int idx = iy * 4 + ix;
+    float tbl[16] = float[](
+         0.0,  8.0,  2.0, 10.0,
+        12.0,  4.0, 14.0,  6.0,
+         3.0, 11.0,  1.0,  9.0,
+        15.0,  7.0, 13.0,  5.0
+    );
+    return (tbl[idx] / 16.0) - 0.5;
+}
+vec3 getRetroColor(int palMode, int idx) {
+    if (palMode == 2) {
+        if (idx == 0) return vec3(0.0);
+        if (idx == 1) return vec3(0.24, 0.20, 0.65);
+        if (idx == 2) return vec3(0.53, 0.22, 0.20);
+        if (idx == 3) return vec3(0.42, 0.74, 0.78);
+        if (idx == 4) return vec3(0.45, 0.68, 0.31);
+        if (idx == 5) return vec3(0.78, 0.48, 0.24);
+        if (idx == 6) return vec3(0.93, 0.90, 0.48);
+        return vec3(1.0);
+    }
+    if (palMode == 3) {
+        if (idx == 0) return vec3(0.03, 0.02, 0.09);
+        if (idx == 1) return vec3(0.14, 0.06, 0.32);
+        if (idx == 2) return vec3(0.92, 0.10, 0.58);
+        if (idx == 3) return vec3(0.08, 0.78, 0.96);
+        if (idx == 4) return vec3(0.35, 0.96, 0.62);
+        if (idx == 5) return vec3(1.0, 0.76, 0.18);
+        if (idx == 6) return vec3(0.68, 0.55, 1.0);
+        return vec3(0.98, 0.96, 1.0);
+    }
+    if (idx == 0) return vec3(0.0);
+    if (idx == 1) return vec3(0.11, 0.17, 0.33);
+    if (idx == 2) return vec3(0.49, 0.15, 0.33);
+    if (idx == 3) return vec3(0.0, 0.53, 0.32);
+    if (idx == 4) return vec3(0.67, 0.32, 0.21);
+    if (idx == 5) return vec3(1.0, 0.47, 0.66);
+    if (idx == 6) return vec3(0.16, 0.68, 1.0);
+    return vec3(1.0, 0.95, 0.91);
+}
+vec3 evalRetroPalette(vec3 rgb, vec2 patPos, float dither, float contrast, int palMode) {
+    vec3 c = clamp((rgb - 0.5) * contrast + 0.5 + retroBayer4(patPos) * (dither * 0.16), 0.0, 1.0);
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    if (palMode == 0) {
+        int idx = int(clamp(floor(lum * 3.99), 0.0, 3.0));
+        if (idx == 0) return vec3(0.06, 0.22, 0.06);
+        if (idx == 1) return vec3(0.19, 0.38, 0.19);
+        if (idx == 2) return vec3(0.55, 0.67, 0.06);
+        return vec3(0.61, 0.74, 0.06);
+    }
+    if (palMode == 4) {
+        return (lum < 0.25) ? vec3(0.04) : ((lum < 0.55) ? vec3(0.32) : ((lum < 0.80) ? vec3(0.72) : vec3(0.96)));
+    }
+    float bestD = 1e6;
+    vec3 best = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        vec3 cand = getRetroColor(palMode, i);
+        vec3 diff = c - cand;
+        float d2 = dot(diff, diff);
+        if (d2 < bestD) { bestD = d2; best = cand; }
+    }
+    return best;
+}
+
+
+bool ambTargetMatchDepth(vec2 coord, int mode) {
+    if (mode == 0) return true;
+    float d = texture2D(depthtex0, coord).r;
+    if (mode == 1) return d >= 0.563;
+    if (mode == 2) return d >= 0.563 && d < 0.999995;
+    if (mode == 3) return d >= 0.999995;
+    return true;
+}
+float ambTargetMaskDepth(float d, int mode) {
+    if (mode == 1) return (d >= 0.563) ? 1.0 : 0.0;
+    if (mode == 2) return (d >= 0.563 && d < 0.999995) ? 1.0 : 0.0;
+    if (mode == 3) return (d >= 0.999995) ? 1.0 : 0.0;
+    return 1.0;
+}
+
+
+void main() {
+    vec2 uv = texcoord.st;
+    vec4 baseColor = texture2D(colortex0, uv);
+    float rawDepth = texture2D(depthtex0, uv).r;
+
+    // --- Node Evaluations ---
+    vec4 tex_tex = texture2D(colortex0, uv);
+    float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 1));
+    vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((tex_tex).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (tex_tex).rgb;
+    vec4 res_ret_n = vec4(mix((tex_tex).rgb, ret_n, ret_m_n), (tex_tex).a);
+
+    // --- Pass Output ---
+    gl_FragData[0] = res_ret_n;
+}
+
+// =====================================================================
+// GENERATED FILE (DEFAULT): shaders/shaders.properties
+// =====================================================================
+# Ambiantica Shaderpack Configuration
+# Built for Iris Shaders & OptiFine
+
+// =====================================================================
+// SECTION 3: SELECTOR / MODE VARIANTS (11)
+// =====================================================================
+
+// ---------------------------------------------------------------------
+// VARIANT: palette = GAMEBOY
+// ---------------------------------------------------------------------
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 1));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 0) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// ---------------------------------------------------------------------
+// VARIANT: palette = C64
+// ---------------------------------------------------------------------
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 1));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 2) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// ---------------------------------------------------------------------
+// VARIANT: palette = CYBER_NEON
+// ---------------------------------------------------------------------
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 1));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 3) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// ---------------------------------------------------------------------
+// VARIANT: palette = NOIR_BW
+// ---------------------------------------------------------------------
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 1));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 4) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// ---------------------------------------------------------------------
+// VARIANT: targetScope = ALL
+// ---------------------------------------------------------------------
+float ret_m_n = clamp(1.0, 0.0, 1.0);
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// ---------------------------------------------------------------------
+// VARIANT: targetScope = WORLD_BLOCKS
+// ---------------------------------------------------------------------
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 2));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// ---------------------------------------------------------------------
+// VARIANT: targetScope = SKY_ONLY
+// ---------------------------------------------------------------------
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 3));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// ---------------------------------------------------------------------
+// VARIANT: targetScope = SOLID_BLOCKS
+// ---------------------------------------------------------------------
+// features: [GBUFFERS_TERRAIN, GBUFFERS_WATER]
+uniform sampler2D colortex1;
+bool ambTargetMatchMat(vec2 coord, int mode) {
+    if (mode == 0) return true;
+    float d = texture2D(depthtex0, coord).r;
+    if (mode == 3) return d >= 0.999995;
+    float mat = texture2D(colortex1, coord).r * 255.0;
+    bool isHand = (d < 0.999995) && (abs(mat - 7.0) < 0.45);
+    if (mode == 1) return !isHand;
+    if (mode == 6) return isHand;
+    if (d >= 0.999995 || isHand) return false;
+    if (mode == 2) return true;
+    bool isWater = abs(mat - 2.0) < 0.45;
+    return (mode == 4) ? !isWater : isWater;
+}
+float ambTargetMaskMatAt(vec2 coord, float d, int mode) {
+    if (mode == 0) return 1.0;
+    if (mode == 3) return (d >= 0.999995) ? 1.0 : 0.0;
+    float mat = texture2D(colortex1, coord).r * 255.0;
+    bool isHand = (d < 0.999995) && (abs(mat - 7.0) < 0.45);
+    if (mode == 1) return isHand ? 0.0 : 1.0;
+    if (mode == 6) return isHand ? 1.0 : 0.0;
+    if (d >= 0.999995 || isHand) return 0.0;
+    if (mode == 2) return 1.0;
+    bool isWater = abs(mat - 2.0) < 0.45;
+    if (mode == 4) return isWater ? 0.0 : 1.0;
+    return isWater ? 1.0 : 0.0;
+}
+
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskMatAt(uv, rawDepth, 4));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/block.properties ---
+# Ambiantica Block Material Mapping for Iris (MC 1.21.1+)
+# 10001: Ground Grass, Plants, Vines, Flowers, Saplings, Crops & Seagrass (anchored lower vertices)
+block.10001 = minecraft:short_grass minecraft:tall_grass minecraft:fern minecraft:large_fern minecraft:dead_bush minecraft:sugar_cane minecraft:vine minecraft:cave_vines minecraft:cave_vines_plant minecraft:weeping_vines minecraft:weeping_vines_plant minecraft:twisting_vines minecraft:twisting_vines_plant minecraft:hanging_roots minecraft:big_dripleaf minecraft:big_dripleaf_stem minecraft:small_dripleaf minecraft:spore_blossom minecraft:pink_petals minecraft:bamboo minecraft:azalea minecraft:flowering_azalea minecraft:seagrass minecraft:tall_seagrass minecraft:kelp minecraft:kelp_plant minecraft:glow_lichen minecraft:wheat minecraft:carrots minecraft:potatoes minecraft:beetroots minecraft:sweet_berry_bush #minecraft:flowers #minecraft:saplings #minecraft:crops
+# 10002: Tree Leaves
+block.10002 = #minecraft:leaves
+# 10003: Water
+block.10003 = minecraft:water
+# 10004: Emissive, Torches, Froglights & Glowing Ores
+block.10004 = minecraft:glowstone minecraft:sea_lantern minecraft:shroomlight minecraft:torch minecraft:wall_torch minecraft:soul_torch minecraft:soul_wall_torch minecraft:lantern minecraft:soul_lantern minecraft:redstone_lamp minecraft:jack_o_lantern minecraft:end_rod minecraft:beacon minecraft:campfire minecraft:soul_campfire minecraft:crying_obsidian minecraft:respawn_anchor minecraft:ochre_froglight minecraft:verdant_froglight minecraft:pearlescent_froglight minecraft:amethyst_cluster #minecraft:candles #minecraft:ores
+# 10005: Glass & Ice
+block.10005 = minecraft:glass #minecraft:glass_panes #minecraft:stained_glass minecraft:ice minecraft:packed_ice minecraft:blue_ice
+# 10006: Lava & Magma
+block.10006 = minecraft:lava minecraft:magma_block
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_terrain.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+attribute vec4 mc_Entity;
+attribute vec2 mc_midTexCoord;
+
+uniform float frameTimeCounter;
+uniform vec3 cameraPosition;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float materialId;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+    gl_Position = gl_ProjectionMatrix * viewPos;
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+
+    float mat = 0.0;
+    if (abs(mc_Entity.x - 10002.0) < 0.5) mat = 1.0 / 255.0;
+    else if (abs(mc_Entity.x - 10001.0) < 0.5) mat = 5.0 / 255.0;
+    else if (abs(mc_Entity.x - 10003.0) < 0.5) mat = 2.0 / 255.0;
+    else if (abs(mc_Entity.x - 10004.0) < 0.5) mat = 3.0 / 255.0;
+    else if (abs(mc_Entity.x - 10005.0) < 0.5) mat = 4.0 / 255.0;
+    else if (abs(mc_Entity.x - 10006.0) < 0.5) mat = 6.0 / 255.0;
+    materialId = mat;
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_terrain.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float materialId;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;if (albedo.a < alphaTestRef) discard;
+
+vec4 lm = texture2D(lightmap, lmcoord.st);
+vec4 finalCol = albedo * lm * (vec4(1.0, 1.0, 1.0, 1.0));
+
+    gl_FragData[0] = finalCol;
+    gl_FragData[1] = vec4(materialId, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_water.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+attribute vec4 mc_Entity;
+
+uniform float frameTimeCounter;
+uniform vec3 cameraPosition;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float isWaterBlock;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+    vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;
+    vec3 absWorld = playerPos + cameraPosition;
+    if (abs(mc_Entity.x - 10003.0) < 0.5) {
+        float t = frameTimeCounter * 1.2000;
+        float wave = sin(absWorld.x * 1.9 + t * 2.1) * cos(absWorld.z * 1.7 + t * 1.6) * 0.0500;
+        playerPos.y += wave;
+    }
+    viewPos = gbufferModelView * vec4(playerPos, 1.0);
+    gl_Position = gl_ProjectionMatrix * viewPos;
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+    isWaterBlock = (abs(mc_Entity.x - 10003.0) < 0.5) ? 1.0 : 0.0;
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_water.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float isWaterBlock;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;    if (albedo.a < 0.01) discard;
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    float mat = (isWaterBlock > 0.5) ? (2.0 / 255.0) : (4.0 / 255.0);
+
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(mat, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_entities.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_entities.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.000000, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_hand.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_hand.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.027451, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_hand_water.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/gbuffers_hand_water.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.027451, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=SOLID_BLOCKS: shaders/shaders.properties ---
+# Ambiantica Shaderpack Configuration
+# Built for Iris Shaders & OptiFine
+colortex1.clear=true
+colortex2.clear=true
+
+// ---------------------------------------------------------------------
+// VARIANT: targetScope = WATER_ONLY
+// ---------------------------------------------------------------------
+// features: [GBUFFERS_TERRAIN, GBUFFERS_WATER]
+uniform sampler2D colortex1;
+bool ambTargetMatchMat(vec2 coord, int mode) {
+    if (mode == 0) return true;
+    float d = texture2D(depthtex0, coord).r;
+    if (mode == 3) return d >= 0.999995;
+    float mat = texture2D(colortex1, coord).r * 255.0;
+    bool isHand = (d < 0.999995) && (abs(mat - 7.0) < 0.45);
+    if (mode == 1) return !isHand;
+    if (mode == 6) return isHand;
+    if (d >= 0.999995 || isHand) return false;
+    if (mode == 2) return true;
+    bool isWater = abs(mat - 2.0) < 0.45;
+    return (mode == 4) ? !isWater : isWater;
+}
+float ambTargetMaskMatAt(vec2 coord, float d, int mode) {
+    if (mode == 0) return 1.0;
+    if (mode == 3) return (d >= 0.999995) ? 1.0 : 0.0;
+    float mat = texture2D(colortex1, coord).r * 255.0;
+    bool isHand = (d < 0.999995) && (abs(mat - 7.0) < 0.45);
+    if (mode == 1) return isHand ? 0.0 : 1.0;
+    if (mode == 6) return isHand ? 1.0 : 0.0;
+    if (d >= 0.999995 || isHand) return 0.0;
+    if (mode == 2) return 1.0;
+    bool isWater = abs(mat - 2.0) < 0.45;
+    if (mode == 4) return isWater ? 0.0 : 1.0;
+    return isWater ? 1.0 : 0.0;
+}
+
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskMatAt(uv, rawDepth, 5));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/block.properties ---
+# Ambiantica Block Material Mapping for Iris (MC 1.21.1+)
+# 10001: Ground Grass, Plants, Vines, Flowers, Saplings, Crops & Seagrass (anchored lower vertices)
+block.10001 = minecraft:short_grass minecraft:tall_grass minecraft:fern minecraft:large_fern minecraft:dead_bush minecraft:sugar_cane minecraft:vine minecraft:cave_vines minecraft:cave_vines_plant minecraft:weeping_vines minecraft:weeping_vines_plant minecraft:twisting_vines minecraft:twisting_vines_plant minecraft:hanging_roots minecraft:big_dripleaf minecraft:big_dripleaf_stem minecraft:small_dripleaf minecraft:spore_blossom minecraft:pink_petals minecraft:bamboo minecraft:azalea minecraft:flowering_azalea minecraft:seagrass minecraft:tall_seagrass minecraft:kelp minecraft:kelp_plant minecraft:glow_lichen minecraft:wheat minecraft:carrots minecraft:potatoes minecraft:beetroots minecraft:sweet_berry_bush #minecraft:flowers #minecraft:saplings #minecraft:crops
+# 10002: Tree Leaves
+block.10002 = #minecraft:leaves
+# 10003: Water
+block.10003 = minecraft:water
+# 10004: Emissive, Torches, Froglights & Glowing Ores
+block.10004 = minecraft:glowstone minecraft:sea_lantern minecraft:shroomlight minecraft:torch minecraft:wall_torch minecraft:soul_torch minecraft:soul_wall_torch minecraft:lantern minecraft:soul_lantern minecraft:redstone_lamp minecraft:jack_o_lantern minecraft:end_rod minecraft:beacon minecraft:campfire minecraft:soul_campfire minecraft:crying_obsidian minecraft:respawn_anchor minecraft:ochre_froglight minecraft:verdant_froglight minecraft:pearlescent_froglight minecraft:amethyst_cluster #minecraft:candles #minecraft:ores
+# 10005: Glass & Ice
+block.10005 = minecraft:glass #minecraft:glass_panes #minecraft:stained_glass minecraft:ice minecraft:packed_ice minecraft:blue_ice
+# 10006: Lava & Magma
+block.10006 = minecraft:lava minecraft:magma_block
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_terrain.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+attribute vec4 mc_Entity;
+attribute vec2 mc_midTexCoord;
+
+uniform float frameTimeCounter;
+uniform vec3 cameraPosition;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float materialId;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+    gl_Position = gl_ProjectionMatrix * viewPos;
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+
+    float mat = 0.0;
+    if (abs(mc_Entity.x - 10002.0) < 0.5) mat = 1.0 / 255.0;
+    else if (abs(mc_Entity.x - 10001.0) < 0.5) mat = 5.0 / 255.0;
+    else if (abs(mc_Entity.x - 10003.0) < 0.5) mat = 2.0 / 255.0;
+    else if (abs(mc_Entity.x - 10004.0) < 0.5) mat = 3.0 / 255.0;
+    else if (abs(mc_Entity.x - 10005.0) < 0.5) mat = 4.0 / 255.0;
+    else if (abs(mc_Entity.x - 10006.0) < 0.5) mat = 6.0 / 255.0;
+    materialId = mat;
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_terrain.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float materialId;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;if (albedo.a < alphaTestRef) discard;
+
+vec4 lm = texture2D(lightmap, lmcoord.st);
+vec4 finalCol = albedo * lm * (vec4(1.0, 1.0, 1.0, 1.0));
+
+    gl_FragData[0] = finalCol;
+    gl_FragData[1] = vec4(materialId, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_water.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+attribute vec4 mc_Entity;
+
+uniform float frameTimeCounter;
+uniform vec3 cameraPosition;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float isWaterBlock;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+    vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;
+    vec3 absWorld = playerPos + cameraPosition;
+    if (abs(mc_Entity.x - 10003.0) < 0.5) {
+        float t = frameTimeCounter * 1.2000;
+        float wave = sin(absWorld.x * 1.9 + t * 2.1) * cos(absWorld.z * 1.7 + t * 1.6) * 0.0500;
+        playerPos.y += wave;
+    }
+    viewPos = gbufferModelView * vec4(playerPos, 1.0);
+    gl_Position = gl_ProjectionMatrix * viewPos;
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+    isWaterBlock = (abs(mc_Entity.x - 10003.0) < 0.5) ? 1.0 : 0.0;
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_water.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float isWaterBlock;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;    if (albedo.a < 0.01) discard;
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    float mat = (isWaterBlock > 0.5) ? (2.0 / 255.0) : (4.0 / 255.0);
+
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(mat, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_entities.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_entities.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.000000, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_hand.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_hand.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.027451, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_hand_water.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/gbuffers_hand_water.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.027451, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=WATER_ONLY: shaders/shaders.properties ---
+# Ambiantica Shaderpack Configuration
+# Built for Iris Shaders & OptiFine
+colortex1.clear=true
+colortex2.clear=true
+
+// ---------------------------------------------------------------------
+// VARIANT: targetScope = HAND_ONLY
+// ---------------------------------------------------------------------
+// features: [GBUFFERS_TERRAIN, GBUFFERS_WATER]
+uniform sampler2D colortex1;
+bool ambTargetMatchMat(vec2 coord, int mode) {
+    if (mode == 0) return true;
+    float d = texture2D(depthtex0, coord).r;
+    if (mode == 3) return d >= 0.999995;
+    float mat = texture2D(colortex1, coord).r * 255.0;
+    bool isHand = (d < 0.999995) && (abs(mat - 7.0) < 0.45);
+    if (mode == 1) return !isHand;
+    if (mode == 6) return isHand;
+    if (d >= 0.999995 || isHand) return false;
+    if (mode == 2) return true;
+    bool isWater = abs(mat - 2.0) < 0.45;
+    return (mode == 4) ? !isWater : isWater;
+}
+float ambTargetMaskMatAt(vec2 coord, float d, int mode) {
+    if (mode == 0) return 1.0;
+    if (mode == 3) return (d >= 0.999995) ? 1.0 : 0.0;
+    float mat = texture2D(colortex1, coord).r * 255.0;
+    bool isHand = (d < 0.999995) && (abs(mat - 7.0) < 0.45);
+    if (mode == 1) return isHand ? 0.0 : 1.0;
+    if (mode == 6) return isHand ? 1.0 : 0.0;
+    if (d >= 0.999995 || isHand) return 0.0;
+    if (mode == 2) return 1.0;
+    bool isWater = abs(mat - 2.0) < 0.45;
+    if (mode == 4) return isWater ? 0.0 : 1.0;
+    return isWater ? 1.0 : 0.0;
+}
+
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskMatAt(uv, rawDepth, 6));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, gl_FragCoord.xy, 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/block.properties ---
+# Ambiantica Block Material Mapping for Iris (MC 1.21.1+)
+# 10001: Ground Grass, Plants, Vines, Flowers, Saplings, Crops & Seagrass (anchored lower vertices)
+block.10001 = minecraft:short_grass minecraft:tall_grass minecraft:fern minecraft:large_fern minecraft:dead_bush minecraft:sugar_cane minecraft:vine minecraft:cave_vines minecraft:cave_vines_plant minecraft:weeping_vines minecraft:weeping_vines_plant minecraft:twisting_vines minecraft:twisting_vines_plant minecraft:hanging_roots minecraft:big_dripleaf minecraft:big_dripleaf_stem minecraft:small_dripleaf minecraft:spore_blossom minecraft:pink_petals minecraft:bamboo minecraft:azalea minecraft:flowering_azalea minecraft:seagrass minecraft:tall_seagrass minecraft:kelp minecraft:kelp_plant minecraft:glow_lichen minecraft:wheat minecraft:carrots minecraft:potatoes minecraft:beetroots minecraft:sweet_berry_bush #minecraft:flowers #minecraft:saplings #minecraft:crops
+# 10002: Tree Leaves
+block.10002 = #minecraft:leaves
+# 10003: Water
+block.10003 = minecraft:water
+# 10004: Emissive, Torches, Froglights & Glowing Ores
+block.10004 = minecraft:glowstone minecraft:sea_lantern minecraft:shroomlight minecraft:torch minecraft:wall_torch minecraft:soul_torch minecraft:soul_wall_torch minecraft:lantern minecraft:soul_lantern minecraft:redstone_lamp minecraft:jack_o_lantern minecraft:end_rod minecraft:beacon minecraft:campfire minecraft:soul_campfire minecraft:crying_obsidian minecraft:respawn_anchor minecraft:ochre_froglight minecraft:verdant_froglight minecraft:pearlescent_froglight minecraft:amethyst_cluster #minecraft:candles #minecraft:ores
+# 10005: Glass & Ice
+block.10005 = minecraft:glass #minecraft:glass_panes #minecraft:stained_glass minecraft:ice minecraft:packed_ice minecraft:blue_ice
+# 10006: Lava & Magma
+block.10006 = minecraft:lava minecraft:magma_block
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_terrain.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+attribute vec4 mc_Entity;
+attribute vec2 mc_midTexCoord;
+
+uniform float frameTimeCounter;
+uniform vec3 cameraPosition;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float materialId;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+    gl_Position = gl_ProjectionMatrix * viewPos;
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+
+    float mat = 0.0;
+    if (abs(mc_Entity.x - 10002.0) < 0.5) mat = 1.0 / 255.0;
+    else if (abs(mc_Entity.x - 10001.0) < 0.5) mat = 5.0 / 255.0;
+    else if (abs(mc_Entity.x - 10003.0) < 0.5) mat = 2.0 / 255.0;
+    else if (abs(mc_Entity.x - 10004.0) < 0.5) mat = 3.0 / 255.0;
+    else if (abs(mc_Entity.x - 10005.0) < 0.5) mat = 4.0 / 255.0;
+    else if (abs(mc_Entity.x - 10006.0) < 0.5) mat = 6.0 / 255.0;
+    materialId = mat;
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_terrain.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float materialId;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;if (albedo.a < alphaTestRef) discard;
+
+vec4 lm = texture2D(lightmap, lmcoord.st);
+vec4 finalCol = albedo * lm * (vec4(1.0, 1.0, 1.0, 1.0));
+
+    gl_FragData[0] = finalCol;
+    gl_FragData[1] = vec4(materialId, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_water.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+attribute vec4 mc_Entity;
+
+uniform float frameTimeCounter;
+uniform vec3 cameraPosition;
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float isWaterBlock;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+    vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;
+    vec3 absWorld = playerPos + cameraPosition;
+    if (abs(mc_Entity.x - 10003.0) < 0.5) {
+        float t = frameTimeCounter * 1.2000;
+        float wave = sin(absWorld.x * 1.9 + t * 2.1) * cos(absWorld.z * 1.7 + t * 1.6) * 0.0500;
+        playerPos.y += wave;
+    }
+    viewPos = gbufferModelView * vec4(playerPos, 1.0);
+    gl_Position = gl_ProjectionMatrix * viewPos;
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+    isWaterBlock = (abs(mc_Entity.x - 10003.0) < 0.5) ? 1.0 : 0.0;
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_water.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+varying float isWaterBlock;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;    if (albedo.a < 0.01) discard;
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    float mat = (isWaterBlock > 0.5) ? (2.0 / 255.0) : (4.0 / 255.0);
+
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(mat, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_entities.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_entities.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.000000, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_hand.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_hand.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.027451, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_hand_water.vsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+uniform mat4 gbufferModelViewInverse;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+void main() {
+    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    glcolor = gl_Color;
+    gl_Position = ftransform();
+
+    vec3 rawN = gl_NormalMatrix * gl_Normal;
+    vec3 worldRaw = (dot(rawN, rawN) > 1e-8) ? mat3(gbufferModelViewInverse) * normalize(rawN) : vec3(0.0, 1.0, 0.0);
+    worldNormal = (dot(worldRaw, worldRaw) > 1e-8) ? normalize(worldRaw) : vec3(0.0, 1.0, 0.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/gbuffers_hand_water.fsh ---
+/* Generated by Ambiantica Shader Studio */
+#version 330 compatibility
+
+/* DRAWBUFFERS:012 */
+
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+uniform float alphaTestRef;
+
+varying vec4 lmcoord;
+varying vec4 texcoord;
+varying vec4 glcolor;
+varying vec3 worldNormal;
+
+
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord.st) * glcolor;
+    if (albedo.a < alphaTestRef) discard;
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
+
+    vec4 lm = texture2D(lightmap, lmcoord.st);
+    gl_FragData[0] = albedo * lm;
+    gl_FragData[1] = vec4(0.027451, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
+    gl_FragData[2] = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+}
+
+// --- CHANGED FILE IN VARIANT targetScope=HAND_ONLY: shaders/shaders.properties ---
+# Ambiantica Shaderpack Configuration
+# Built for Iris Shaders & OptiFine
+colortex1.clear=true
+colortex2.clear=true
+
+// ---------------------------------------------------------------------
+// VARIANT: coordSpace = WORLD
+// ---------------------------------------------------------------------
+vec3 ambWsViewPos(vec2 coord, float depth) {
+    vec4 clip = vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 view = gbufferProjectionInverse * clip;
+    return abs(view.w) > 0.0001 ? (view.xyz / view.w) : vec3(0.0, 0.0, -1.0);
+}
+
+vec3 ambWsFeetPos(vec2 coord, float depth) {
+    vec4 clip = vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 view = gbufferProjectionInverse * clip;
+    vec3 viewPos = abs(view.w) > 0.0001 ? (view.xyz / view.w) : vec3(0.0);
+    return (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+}
+
+vec3 ambWsViewNormal(vec2 coord, float depth) {
+    if (depth >= 0.999995) return vec3(0.0, 0.0, 1.0);
+    vec2 texel = vec2(1.0 / max(viewWidth, 1.0), 1.0 / max(viewHeight, 1.0));
+    vec4 pC = gbufferProjectionInverse * vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec3 posC = abs(pC.w) > 0.0001 ? (pC.xyz / pC.w) : vec3(0.0, 0.0, -1.0);
+
+    float dR = texture2D(depthtex0, coord + vec2(texel.x, 0.0)).r;
+    float dL = texture2D(depthtex0, coord - vec2(texel.x, 0.0)).r;
+    vec3 dx;
+    if (abs(dR - depth) <= abs(depth - dL) && dR < 0.999995) {
+        vec4 pR = gbufferProjectionInverse * vec4((coord + vec2(texel.x, 0.0)) * 2.0 - 1.0, dR * 2.0 - 1.0, 1.0);
+        vec3 posR = abs(pR.w) > 0.0001 ? (pR.xyz / pR.w) : posC;
+        dx = posR - posC;
+    } else if (dL < 0.999995) {
+        vec4 pL = gbufferProjectionInverse * vec4((coord - vec2(texel.x, 0.0)) * 2.0 - 1.0, dL * 2.0 - 1.0, 1.0);
+        vec3 posL = abs(pL.w) > 0.0001 ? (pL.xyz / pL.w) : posC;
+        dx = posC - posL;
+    } else {
+        dx = vec3(0.001, 0.0, 0.0);
+    }
+
+    float dU = texture2D(depthtex0, coord + vec2(0.0, texel.y)).r;
+    float dD = texture2D(depthtex0, coord - vec2(0.0, texel.y)).r;
+    vec3 dy;
+    if (abs(dU - depth) <= abs(depth - dD) && dU < 0.999995) {
+        vec4 pU = gbufferProjectionInverse * vec4((coord + vec2(0.0, texel.y)) * 2.0 - 1.0, dU * 2.0 - 1.0, 1.0);
+        vec3 posU = abs(pU.w) > 0.0001 ? (pU.xyz / pU.w) : posC;
+        dy = posU - posC;
+    } else if (dD < 0.999995) {
+        vec4 pD = gbufferProjectionInverse * vec4((coord - vec2(0.0, texel.y)) * 2.0 - 1.0, dD * 2.0 - 1.0, 1.0);
+        vec3 posD = abs(pD.w) > 0.0001 ? (pD.xyz / pD.w) : posC;
+        dy = posC - posD;
+    } else {
+        dy = vec3(0.0, 0.001, 0.0);
+    }
+
+    vec3 n = cross(dx, dy);
+    return (dot(n, n) > 1e-10) ? normalize(n) : vec3(0.0, 0.0, 1.0);
+}
+
+float ambWsLinDepth(float depth) {
+    if (depth >= 0.999995) return far;
+    float ndcZ = depth * 2.0 - 1.0;
+    return (2.0 * near * far) / max(far + near - ndcZ * (far - near), 0.0001);
+}
+
+vec2 ambWsFeetToUv(vec3 feetPos) {
+    vec4 clipP = gbufferProjection * (gbufferModelView * vec4(feetPos, 1.0));
+    if (clipP.w <= 0.0001) return vec2(-1.0);
+    return (clipP.xy / clipP.w) * 0.5 + 0.5;
+}
+vec2 ambWsDirToUv(vec3 worldDir) {
+    vec3 viewDir = mat3(gbufferModelView) * worldDir;
+    vec4 clipP = gbufferProjection * vec4(viewDir * 100.0, 1.0);
+    if (clipP.w <= 0.0001) return vec2(-1.0);
+    return (clipP.xy / clipP.w) * 0.5 + 0.5;
+}
+
+vec2 ambWsTriplanarUv(vec2 coord, float depth) {
+    if (depth >= 0.999995) {
+        vec3 vRay = normalize(ambWsViewPos(coord, 0.9999));
+        vec3 wRay = normalize(mat3(gbufferModelViewInverse) * vRay);
+        vec3 ar = abs(wRay);
+        if (ar.y >= ar.x && ar.y >= ar.z) return (wRay.xz / max(ar.y, 0.001)) * 12.0;
+        if (ar.x >= ar.z) return (wRay.zy / max(ar.x, 0.001)) * 12.0;
+        return (wRay.xy / max(ar.z, 0.001)) * 12.0;
+    }
+    vec3 feet = ambWsFeetPos(coord, depth);
+    vec3 wPos = feet + mod(cameraPosition, 256.0);
+    vec3 wN = abs(mat3(gbufferModelViewInverse) * ambWsViewNormal(coord, depth));
+    if (wN.y >= wN.x && wN.y >= wN.z) return wPos.xz;
+    if (wN.x >= wN.z) return wPos.zy;
+    return wPos.xy;
+}
+float ambWsDistScale(float depth, float refDist, float minS, float maxS) {
+    if (depth >= 0.999995) return minS;
+    float linD = ambWsLinDepth(depth);
+    return clamp(refDist / max(linD, 0.6), minS, maxS);
+}
+vec2 ambWsPixelateUv(vec2 coord, float depth, float pixSize) {
+    float stepSize = max(pixSize, 1.0) / 16.0;
+    if (depth >= 0.999995) {
+        vec3 vRay = normalize(ambWsViewPos(coord, 0.9999));
+        vec3 wRay = normalize(mat3(gbufferModelViewInverse) * vRay);
+        vec3 ar = abs(wRay);
+        float angStep = max(pixSize, 1.0) * 0.003;
+        vec3 snapRay = wRay;
+        if (ar.y >= ar.x && ar.y >= ar.z) {
+            float ay = max(ar.y, 0.001);
+            vec2 proj = (floor((wRay.xz / ay) / angStep) + 0.5) * angStep;
+            snapRay = normalize(vec3(proj.x * ay, wRay.y, proj.y * ay));
+        } else if (ar.x >= ar.z) {
+            float ax = max(ar.x, 0.001);
+            vec2 proj = (floor((wRay.zy / ax) / angStep) + 0.5) * angStep;
+            snapRay = normalize(vec3(wRay.x, proj.y * ax, proj.x * ax));
+        } else {
+            float az = max(ar.z, 0.001);
+            vec2 proj = (floor((wRay.xy / az) / angStep) + 0.5) * angStep;
+            snapRay = normalize(vec3(proj.x * az, proj.y * az, wRay.z));
+        }
+        vec2 sUv = ambWsDirToUv(snapRay);
+        if (sUv.x < 0.001 || sUv.x > 0.999 || sUv.y < 0.001 || sUv.y > 0.999) return coord;
+        if (texture2D(depthtex0, sUv).r < 0.999995) return coord;
+        return sUv;
+    }
+    vec3 feet = ambWsFeetPos(coord, depth);
+    float centerLin = ambWsLinDepth(depth);
+    vec3 nW = mat3(gbufferModelViewInverse) * ambWsViewNormal(coord, depth);
+    vec3 an = abs(nW);
+    float period = stepSize * 64.0;
+    vec3 camOff = mod(cameraPosition, period);
+    vec3 wRel = feet + camOff;
+    vec3 wSnap = wRel;
+    if (an.y >= an.x && an.y >= an.z) {
+        wSnap.x = (floor(wRel.x / stepSize) + 0.5) * stepSize;
+        wSnap.z = (floor(wRel.z / stepSize) + 0.5) * stepSize;
+        float nY = (abs(nW.y) > 0.05) ? nW.y : ((nW.y >= 0.0) ? 0.05 : -0.05);
+        wSnap.y = wRel.y - ((wSnap.x - wRel.x) * nW.x + (wSnap.z - wRel.z) * nW.z) / nY;
+    } else if (an.x >= an.z) {
+        wSnap.y = (floor(wRel.y / stepSize) + 0.5) * stepSize;
+        wSnap.z = (floor(wRel.z / stepSize) + 0.5) * stepSize;
+        float nX = (abs(nW.x) > 0.05) ? nW.x : ((nW.x >= 0.0) ? 0.05 : -0.05);
+        wSnap.x = wRel.x - ((wSnap.y - wRel.y) * nW.y + (wSnap.z - wRel.z) * nW.z) / nX;
+    } else {
+        wSnap.x = (floor(wRel.x / stepSize) + 0.5) * stepSize;
+        wSnap.y = (floor(wRel.y / stepSize) + 0.5) * stepSize;
+        float nZ = (abs(nW.z) > 0.05) ? nW.z : ((nW.z >= 0.0) ? 0.05 : -0.05);
+        wSnap.z = wRel.z - ((wSnap.x - wRel.x) * nW.x + (wSnap.y - wRel.y) * nW.y) / nZ;
+    }
+    vec3 feetSnap = wSnap - camOff;
+    vec2 sUv = ambWsFeetToUv(feetSnap);
+    if (sUv.x < 0.001 || sUv.x > 0.999 || sUv.y < 0.001 || sUv.y > 0.999) return coord;
+    float nD = texture2D(depthtex0, sUv).r;
+    if (nD >= 0.999995) return coord;
+    float nLin = ambWsLinDepth(nD);
+    if (abs(nLin - centerLin) > max(stepSize * 2.5, centerLin * 0.14)) return coord;
+    return sUv;
+}
+
+float ret_m_n = (clamp(1.0, 0.0, 1.0) * ambTargetMaskDepth(rawDepth, 1));
+vec3 ret_n = (ret_m_n > 0.001) ? evalRetroPalette((baseColor).rgb, floor(ambWsTriplanarUv(uv, rawDepth) * 16.0), 0.25, 1.10, 1) : (baseColor).rgb;
+vec4 res_ret_n = vec4(mix((baseColor).rgb, ret_n, ret_m_n), (baseColor).a);
+// out out = res_ret_n
+
