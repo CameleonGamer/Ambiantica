@@ -1,16 +1,16 @@
-# ✨ Ambiantica — Visual Shader Studio for Iris & Minecraft Java
+# Ambiantica: a visual shader studio for Iris and Minecraft Java
 
 <p align="center">
   <img src="Logo.png" alt="Ambiantica Logo" width="260"/>
 </p>
 
-**Ambiantica** is an in-game, node-based visual shader creation studio for **Minecraft Java 1.21.1** (**Fabric + Iris Shaders**). Inspired by professional node editors (Blender Shader Editor, Unreal Material Editor), it lets players and creators design custom multi-pass Iris shaderpacks directly inside Minecraft with live 3D world previews—without writing GLSL by hand.
+**Ambiantica** lets you build Iris shaderpacks inside **Minecraft Java 1.21.1** (**Fabric + Iris Shaders**) by wiring nodes together, much like in Blender's Shader Editor or Unreal's Material Editor. You see the result live in your world and never have to write GLSL.
 
-> 📖 **New to Ambiantica?** Read the full step-by-step **[User Guide Wiki](https://github.com/CameleonGamer/Ambiantica/wiki)** (English & Français) covering installation, node wiring, Iris option exposing, and `.zip` shaderpack exporting.
+> **New to Ambiantica?** The **[wiki](https://github.com/CameleonGamer/Ambiantica/wiki)** (English and French) walks you through installation, node wiring, Iris options and `.zip` export.
 
 ---
 
-## 📦 Requirements
+## Requirements
 
 - **Minecraft**: `1.21.1` (Client-side mod)
 - **Java**: `21+`
@@ -20,22 +20,22 @@
 
 ---
 
-## 🚀 Key Highlights
+## What it does
 
-- **Multi-Pass & 3D World Iris Compiler**:
-  - Automatic reachability pruning (disconnected nodes emit zero GLSL).
-  - Automatic composite pass splitting (`composite.fsh` → `composite1.fsh` → ...) and cross-pass auxiliary buffer routing (`colortex3`–`colortex6`) for spatial post-processing.
-  - On-demand 3D world passes (`gbuffers_terrain`, `gbuffers_water`, `gbuffers_entities`, `gbuffers_hand`, `gbuffers_weather`, `shadow`, and `block.properties`) generated whenever 3D lighting, PBR, shadow, rain, foliage, or water nodes are active.
-- **117 Nodes across 11 Categories & 10 Built-in Presets**:
-  - From cinematic ACES grading, ray-traced SSR/GI/contact shadows, Parallax Occlusion Mapping (POM), atmospheric fog/clouds/auroras, custom water/caustics, to retro PS1/CRT scanlines, Gaussian blur, depth of field, and conditional logic (biome, weather, player state).
-- **Pro Visual Node Canvas & Smooth Animations**:
-  - Configurable wire styles (`Blender Curves`, `Straight`, `Circuit 90°`), wire thickness, optional animated wire data-flow pulse, collapsible drawers (`T` / `N`), minimap, marquee box selection, knife wire cut, node mute (`M`), isolate node preview (`Ctrl+Shift+Click`), smooth camera glide, and `6` UI themes + `8` accent overrides + `EN/FR` switching.
-- **Hybrid Auto-Reload, GLSL Inspector & Bug Reporter**:
-  - Debounced live reload (`ON/OFF`) + manual `F5`, tabbed `GLSL` code & Iris diagnostics modal, named `.ambiantica` project & user preset saving, `.zip` shaderpack export with exposed Iris Shader Options, and built-in **Bug Reporter (`F8`)** exporting `.json`/`.txt` diagnostics.
+- **Compiles to multi-pass and 3D world shaders**:
+  - Disconnected nodes produce no GLSL.
+  - Splits composite passes automatically (`composite.fsh` → `composite1.fsh` → ...) and passes data between them through `colortex3`–`colortex6` for spatial post-processing.
+  - Generates 3D world passes (`gbuffers_terrain`, `gbuffers_water`, `gbuffers_entities`, `gbuffers_hand`, `gbuffers_weather`, `shadow`, and `block.properties`) only when 3D lighting, PBR, shadow, rain, foliage or water nodes are active.
+- **117 nodes in 11 categories, plus 18 built-in presets**:
+  - ACES grading, ray-traced SSR/GI/contact shadows, Parallax Occlusion Mapping (POM), fog, clouds and auroras, custom water and caustics, PS1/CRT looks, Gaussian blur, depth of field, and conditions (biome, weather, player state).
+- **Node canvas**:
+  - Three wire styles (`Blender Curves`, `Straight`, `Circuit 90°`), wire thickness, an optional animated pulse along wires, collapsible drawers (`T` / `N`), minimap, marquee box selection, knife wire cut, node mute (`M`), isolate node preview (`Ctrl+Shift+Click`), smooth camera movement, and `6` UI themes + `8` accent overrides + `EN/FR` switching.
+- **Reload, inspection and bug reports**:
+  - Live reload (`ON/OFF`) + manual `F5`, tabbed `GLSL` code & Iris diagnostics modal, named `.ambiantica` project & user preset saving, `.zip` shaderpack export with exposed Iris Shader Options, and built-in **Bug Reporter (`F8`)** exporting `.json`/`.txt` diagnostics.
 
 ---
 
-## 📸 Screenshots
+## Screenshots
 
 | Studio & Live Inspector (`Vibrant 3D Shadows`) | Theme & Accent Customization |
 |---|---|
@@ -51,7 +51,7 @@
 
 ---
 
-## 🎛️ Node Library (117 Nodes across 11 Categories)
+## Node library (117 nodes in 11 categories)
 
 | Category | Examples |
 |---|---|
@@ -69,7 +69,7 @@
 
 ---
 
-## ⌨️ Controls & Shortcuts
+## Controls and shortcuts
 
 | Action | Shortcut / Input |
 |---|---|
@@ -92,7 +92,7 @@
 
 ---
 
-## 🛠️ Building from Source
+## Building from source
 
 Requires **Java 21**:
 
@@ -106,9 +106,9 @@ Requires **Java 21**:
 
 ---
 
-## 📜 License & AI Attribution Policy
+## License and AI attribution
 
-Ambiantica is released under the **[Ambiantica Attribution, Modification & AI Provenance License (v1.0)](LICENSE)** (**note:** Ambiantica was coded entirely by AI):
+Ambiantica is released under the **[Ambiantica Attribution, Modification & AI Provenance License (v1.0)](LICENSE)** (Ambiantica was coded entirely by AI):
 
 - **Modification Allowed**: You are free to study, fork, and modify the source code.
 - **Modification Notice Required**: Any modified distribution MUST clearly state in modified source files and in its README / release description that the code was modified.
