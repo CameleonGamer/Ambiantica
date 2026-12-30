@@ -1,9 +1,14 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui;
 
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import org.joml.Matrix4f;
 
@@ -53,7 +58,8 @@ public final class DrawUtils {
         RESET,
         PANEL_LEFT,
         PANEL_RIGHT,
-        STAR,
+        LIST,
+        EXPORT,
         LAYOUT,
         BUG
     }
@@ -122,6 +128,19 @@ public final class DrawUtils {
             boolean maj = Math.floorMod(ky, UITheme.GRID_MAJOR_MULTIPLIER) == 0;
             emitQuad(vc, mat, x, sy, x + w, sy + 1.0f, maj ? majorCol : minorCol);
         }
+    }
+
+    // --- Clipping ---
+
+    /** Flushes what is already queued first: otherwise the new clip would also cut geometry drawn before it. */
+    public static void pushClip(DrawContext ctx, int x1, int y1, int x2, int y2) {
+        ctx.draw();
+        ctx.enableScissor(x1, y1, x2, y2);
+    }
+
+    public static void popClip(DrawContext ctx) {
+        ctx.draw();
+        ctx.disableScissor();
     }
 
     // --- Rounded Rectangles & Shadows ---
@@ -297,32 +316,27 @@ public final class DrawUtils {
     public static void drawToggleSwitch(DrawContext ctx, int x, int y, int w, int h,
                                         float progress, boolean hovered, UITheme.StudioTheme theme) {
         float p = Math.max(0.0f, Math.min(1.0f, progress));
-        int activeCol = UITheme.effectiveAccentPrimary(theme);
-        int highlightCol = UITheme.effectiveAccentHighlight(theme);
-        int trackCol = blendArgb(theme.fieldBg, activeCol, p);
-        int borderCol = hovered ? highlightCol : blendArgb(theme.borderColor, highlightCol, p * 0.45f);
-        fillRoundedRect(ctx, x, y, w, h, h / 2, trackCol);
-        strokeRoundedRect(ctx, x, y, w, h, h / 2, 1.0f, borderCol);
+        int offCol = hovered ? theme.buttonHover : theme.buttonBg;
+        fillRoundedRect(ctx, x, y, w, h, h / 2, blendArgb(offCol, UITheme.effectiveAccentPrimary(theme), p));
 
         int knobD = Math.max(4, h - 6);
         float minX = x + 3.0f;
         float maxX = x + w - knobD - 3.0f;
         float knobX = minX + (maxX - minX) * p;
         int knobY = y + (h - knobD) / 2;
-        int knobOffCol = hovered ? 0xFFE2E8F0 : 0xFFA1A1AA;
         drawCircle(ctx, knobX + knobD * 0.5f, knobY + knobD * 0.5f, knobD * 0.55f,
-                blendArgb(knobOffCol, 0xFFFFFFFF, p));
+                blendArgb(theme.textMuted, 0xFFFFFFFF, p));
     }
 
     public static void drawFlatCheckbox(DrawContext ctx, int x, int y, int size, boolean checked,
                                         boolean hovered, UITheme.StudioTheme theme) {
         int activeCol = UITheme.effectiveAccentPrimary(theme);
-        int highlightCol = UITheme.effectiveAccentHighlight(theme);
         int bg = checked ? activeCol : theme.fieldBg;
         int cr = Math.max(2, UITheme.controlCornerRadius());
         fillRoundedRect(ctx, x, y, size, size, cr, bg);
-        strokeRoundedRect(ctx, x, y, size, size, cr, 1.0f,
-                hovered || checked ? highlightCol : theme.borderColor);
+        if (!checked) {
+            strokeRoundedRect(ctx, x, y, size, size, cr, 1.0f, hovered ? theme.textMuted : theme.buttonHover);
+        }
         if (checked) {
             drawIcon(ctx, Icon.CHECK, x + 2.0f, y + 2.0f, size - 4.0f, 0xFFFFFFFF);
         }
@@ -337,29 +351,29 @@ public final class DrawUtils {
 
         switch (icon) {
             case CHEVRON_DOWN -> {
-                emitThickLine(vc, mat, cx - r, cy - r * 0.35f, cx, cy + r * 0.5f, 0.7f, argb);
-                emitThickLine(vc, mat, cx, cy + r * 0.5f, cx + r, cy - r * 0.35f, 0.7f, argb);
+                emitThickLine(vc, mat, cx - r, cy - r * 0.35f, cx, cy + r * 0.5f, 0.5f, argb);
+                emitThickLine(vc, mat, cx, cy + r * 0.5f, cx + r, cy - r * 0.35f, 0.5f, argb);
             }
             case CHEVRON_RIGHT -> {
-                emitThickLine(vc, mat, cx - r * 0.35f, cy - r, cx + r * 0.5f, cy, 0.7f, argb);
-                emitThickLine(vc, mat, cx + r * 0.5f, cy, cx - r * 0.35f, cy + r, 0.7f, argb);
+                emitThickLine(vc, mat, cx - r * 0.35f, cy - r, cx + r * 0.5f, cy, 0.5f, argb);
+                emitThickLine(vc, mat, cx + r * 0.5f, cy, cx - r * 0.35f, cy + r, 0.5f, argb);
             }
             case CHEVRON_LEFT -> {
-                emitThickLine(vc, mat, cx + r * 0.35f, cy - r, cx - r * 0.5f, cy, 0.7f, argb);
-                emitThickLine(vc, mat, cx - r * 0.5f, cy, cx + r * 0.35f, cy + r, 0.7f, argb);
+                emitThickLine(vc, mat, cx + r * 0.35f, cy - r, cx - r * 0.5f, cy, 0.5f, argb);
+                emitThickLine(vc, mat, cx - r * 0.5f, cy, cx + r * 0.35f, cy + r, 0.5f, argb);
             }
             case CLOSE -> {
-                emitThickLine(vc, mat, cx - r, cy - r, cx + r, cy + r, 0.75f, argb);
-                emitThickLine(vc, mat, cx + r, cy - r, cx - r, cy + r, 0.75f, argb);
+                emitThickLine(vc, mat, cx - r, cy - r, cx + r, cy + r, 0.5f, argb);
+                emitThickLine(vc, mat, cx + r, cy - r, cx - r, cy + r, 0.5f, argb);
             }
             case PLUS -> {
-                emitThickLine(vc, mat, cx - r, cy, cx + r, cy, 0.75f, argb);
-                emitThickLine(vc, mat, cx, cy - r, cx, cy + r, 0.75f, argb);
+                emitThickLine(vc, mat, cx - r, cy, cx + r, cy, 0.5f, argb);
+                emitThickLine(vc, mat, cx, cy - r, cx, cy + r, 0.5f, argb);
             }
-            case MINUS -> emitThickLine(vc, mat, cx - r, cy, cx + r, cy, 0.75f, argb);
+            case MINUS -> emitThickLine(vc, mat, cx - r, cy, cx + r, cy, 0.5f, argb);
             case CHECK -> {
-                emitThickLine(vc, mat, cx - r * 0.9f, cy + r * 0.1f, cx - r * 0.15f, cy + r * 0.8f, 0.8f, argb);
-                emitThickLine(vc, mat, cx - r * 0.15f, cy + r * 0.8f, cx + r * 0.95f, cy - r * 0.65f, 0.8f, argb);
+                emitThickLine(vc, mat, cx - r * 0.9f, cy + r * 0.1f, cx - r * 0.15f, cy + r * 0.8f, 0.5f, argb);
+                emitThickLine(vc, mat, cx - r * 0.15f, cy + r * 0.8f, cx + r * 0.95f, cy - r * 0.65f, 0.5f, argb);
             }
             case PLAY -> {
                 float lx = cx - r * 0.5f;
@@ -456,11 +470,20 @@ public final class DrawUtils {
                 emitQuad(vc, mat, x0, y1 - 1.0f, x1, y1, argb);
                 emitQuad(vc, mat, x0, y0, x0 + 1.0f, y1, argb);
             }
-            case STAR -> {
-                emitThickLine(vc, mat, cx, cy - r, cx, cy + r, 0.7f, argb);
-                emitThickLine(vc, mat, cx - r, cy, cx + r, cy, 0.7f, argb);
-                emitThickLine(vc, mat, cx - r * 0.65f, cy - r * 0.65f, cx + r * 0.65f, cy + r * 0.65f, 0.6f, argb);
-                emitThickLine(vc, mat, cx + r * 0.65f, cy - r * 0.65f, cx - r * 0.65f, cy + r * 0.65f, 0.6f, argb);
+            case LIST -> {
+                for (int i = 0; i < 3; i++) {
+                    float ly = y + size * (0.24f + i * 0.26f);
+                    emitQuad(vc, mat, x + size * 0.14f, ly - 0.5f, x + size * 0.26f, ly + 0.5f, argb);
+                    emitQuad(vc, mat, x + size * 0.36f, ly - 0.5f, x + size * 0.86f, ly + 0.5f, argb);
+                }
+            }
+            case EXPORT -> {
+                emitThickLine(vc, mat, cx, y + size * 0.64f, cx, y + size * 0.16f, 0.6f, argb);
+                emitThickLine(vc, mat, cx - r * 0.55f, y + size * 0.36f, cx, y + size * 0.14f, 0.6f, argb);
+                emitThickLine(vc, mat, cx, y + size * 0.14f, cx + r * 0.55f, y + size * 0.36f, 0.6f, argb);
+                emitQuad(vc, mat, x + size * 0.16f, y + size * 0.58f, x + size * 0.26f, y + size * 0.86f, argb);
+                emitQuad(vc, mat, x + size * 0.74f, y + size * 0.58f, x + size * 0.84f, y + size * 0.86f, argb);
+                emitQuad(vc, mat, x + size * 0.16f, y + size * 0.77f, x + size * 0.84f, y + size * 0.86f, argb);
             }
             case LAYOUT -> {
                 float lx0 = x + size * 0.14f, lx1 = x + size * 0.44f;
@@ -500,6 +523,17 @@ public final class DrawUtils {
         ctx.getMatrices().scale(scale, scale, 1.0f);
         ctx.drawText(tr, text, 0, 0, color, shadow);
         ctx.getMatrices().pop();
+    }
+
+    /** Shortens a label with an ellipsis, measured in its own font rather than the vanilla one. */
+    public static Text fitStyled(TextRenderer tr, String raw, int maxW, Style style) {
+        Text full = Text.literal(raw).setStyle(style);
+        if (tr.getWidth(full) <= maxW) return full;
+        int end = raw.length() - 1;
+        while (end > 1 && tr.getWidth(Text.literal(raw.substring(0, end).stripTrailing() + "\u2026").setStyle(style)) > maxW) {
+            end--;
+        }
+        return Text.literal(raw.substring(0, Math.max(0, end)).stripTrailing() + "\u2026").setStyle(style);
     }
 
     public static int scaleAlpha(int argb, float factor) {

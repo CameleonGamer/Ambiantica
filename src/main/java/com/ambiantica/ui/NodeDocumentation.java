@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.ui;
 
 import com.ambiantica.core.graph.Node;
@@ -25,7 +26,7 @@ public final class NodeDocumentation {
         // Inputs
         reg("input_texture",
                 "Reads the raw image of the game before your effects are applied (either screen colors or stored depth/data layers).",
-                "Leave 'colortex0' to get the normal Minecraft screen image, or pick 'depthtex0'/'depthtex1' to read raw scene depth.");
+                "Leave 'colortex0' to get the normal Minecraft screen image, or pick a 'depthtex' to view distance in grayscale (0 = everything, 1 = without water/glass, 2 = also without the hand). Alpha holds the raw depth.");
         reg("input_time",
                 "Outputs a timer that keeps ticking while you play, plus oscillating Sine/Cosine waves from -1 to 1.",
                 "Great for pulsing lights, moving textures, or glowing spells: connect 'Sin(Time)' into brightness or size.");

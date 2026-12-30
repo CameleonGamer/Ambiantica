@@ -1,13 +1,15 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
+import com.ambiantica.core.compiler.ShaderFeature;
 import com.ambiantica.core.graph.Node;
 import com.ambiantica.core.graph.NodeCategory;
 import com.ambiantica.core.graph.PinType;
 
 /**
  * Blinn-Phong Specular Highlights & Glint. Computes realistic glossy highlights
- * from sunlight/moonlight reflection based on reconstructed surface normals.
+ * from sunlight/moonlight reflection based on G-buffer surface normals.
  */
 public class BlinnPhongSpecularNode extends Node {
 
@@ -29,21 +31,30 @@ public class BlinnPhongSpecularNode extends Node {
         String shininess = ctx.getInputExpression(this, "shininess");
         String intensity = ctx.getInputExpression(this, "intensity");
 
-        ctx.requireFunction(NodeGlslUtil.edgeAwareViewNormalFn("calculateSurfaceNormal"));
+        ctx.requireFeature(ShaderFeature.GBUFFERS_TERRAIN);
+        ctx.requireUniform("uniform vec3 shadowLightPosition;");
+        ctx.requireUniform("uniform bool hasSkylight;");
+        ctx.requireFunction(NodeGlslUtil.reconstructViewPosFn("specViewPos"));
+        ctx.requireFunction(NodeGlslUtil.gbufferWorldNormalFn("specWorldNormal"));
         ctx.requireFunction("""
                 float computeBlinnSpecular(vec2 coord, float depth, float shininess, float intensity) {
-                    if (depth >= 0.999995) return 0.0;
-                    vec4 pC = gbufferProjectionInverse * vec4(coord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-                    vec3 posC = abs(pC.w) > 0.0001 ? (pC.xyz / pC.w) : vec3(0.0, 0.0, -1.0);
-                    vec3 N = calculateSurfaceNormal(coord, depth);
-                    vec3 V = (dot(posC, posC) > 1e-6) ? normalize(-posC) : vec3(0.0, 0.0, 1.0);
-                    vec3 L = (dot(sunPosition, sunPosition) > 0.0001) ? normalize(sunPosition) : vec3(0.0, 1.0, 0.0);
+                    // The hand has its own squeezed depth range, so its reconstructed position is meaningless
+                    if (depth >= 0.999995 || depth < 0.563 || !hasSkylight) return 0.0;
+                    if (dot(shadowLightPosition, shadowLightPosition) <= 0.0001) return 0.0;
+                    vec3 N = normalize(mat3(gbufferModelView) * specWorldNormal(coord));
+                    vec3 V = normalize(-specViewPos(coord, depth));
+                    // shadowLightPosition is the sun by day and the moon at night; sunPosition lights from below at night
+                    vec3 L = normalize(shadowLightPosition);
                     float NdotL = clamp(dot(N, L) * 4.0, 0.0, 1.0);
                     if (NdotL <= 0.001) return 0.0;
                     vec3 Hsum = L + V;
                     vec3 H = (dot(Hsum, Hsum) > 1e-6) ? normalize(Hsum) : N;
                     float NdotH = max(dot(N, H), 0.0001);
-                    return pow(NdotH, max(shininess, 1.0)) * intensity * NdotL;
+                    float moon = (dot(sunPosition, shadowLightPosition) < 0.0) ? 0.25 : 1.0;
+                    float elev = smoothstep(0.0, 0.15, dot(L, normalize(upPosition)));
+                    // Surfaces without sky access (caves, interiors) never see the sun
+                    float skyVis = smoothstep(0.70, 0.95, texture2D(colortex1, coord).b);
+                    return pow(NdotH, max(shininess, 1.0)) * intensity * 0.5 * NdotL * moon * elev * skyVis * (1.0 - rainStrength * 0.85);
                 }
                 """);
 

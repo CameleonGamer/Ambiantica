@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui.widget;
 
 import com.ambiantica.ui.DrawUtils;
@@ -88,7 +92,7 @@ public class BlenderButtonWidget extends ClickableWidget {
         if (trimmedCache == null || !msgStr.equals(lastMsgKey) || lastTrimW != maxTextW) {
             lastMsgKey = msgStr;
             lastTrimW = maxTextW;
-            trimmedCache = Text.literal(tr.trimToWidth(msgStr, maxTextW)).setStyle(UITheme.STUDIO_STYLE);
+            trimmedCache = Text.literal(tr.trimToWidth(msgStr, maxTextW)).setStyle(UITheme.studioStyle());
         }
         int tw = tr.getWidth(trimmedCache);
         int contentW = tw + iconReserve;

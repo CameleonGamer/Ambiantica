@@ -1,6 +1,9 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.core.compiler;
 
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Generates Iris 3D world-stage shaders (gbuffers_terrain, gbuffers_water, gbuffers_entities,
@@ -27,6 +30,7 @@ public final class WorldShaderGenerator {
 
             boolean pbrEnabled = features.contains(ShaderFeature.PBR_TEXTURES);
             boolean pomEnabled = pbrEnabled && features.contains(ShaderFeature.PBR_POM);
+            boolean emissiveEnabled = pbrEnabled && features.contains(ShaderFeature.EMISSIVE_BUFFER);
             int pbrMode = Math.round(parseFloatSafe(ctx.getWorldSetting("pbrMode", "0"), 0.0f));
             float pbrNormalStrength = parseFloatSafe(ctx.getWorldSetting("pbrNormalStrength", "1.0"), 1.0f);
             float pbrAutoBump = parseFloatSafe(ctx.getWorldSetting("pbrAutoBump", "0.35"), 0.35f);
@@ -56,7 +60,8 @@ public final class WorldShaderGenerator {
             boolean curveEnabled = features.contains(ShaderFeature.WORLD_CURVATURE);
             int curveMode = Math.round(parseFloatSafe(ctx.getWorldSetting("worldCurveMode", "0"), 0.0f));
             float curveStrength = parseFloatSafe(ctx.getWorldSetting("worldCurveStrength", "0.0012"), 0.0012f);
-            float curveStart = Math.max(0.0f, parseFloatSafe(ctx.getWorldSetting("worldCurveStart", "8.0"), 8.0f));
+            // The first 1.5 m stay flat so the held item (never curved) and its enchantment glint keep identical depth
+            float curveStart = Math.max(1.5f, parseFloatSafe(ctx.getWorldSetting("worldCurveStart", "8.0"), 8.0f));
             float curveSpeed = Math.max(0.0f, parseFloatSafe(ctx.getWorldSetting("worldCurveSpeed", "1.5"), 1.5f));
             if (Math.abs(curveStrength) <= 0.00001f) {
                 curveEnabled = false;
@@ -79,21 +84,40 @@ public final class WorldShaderGenerator {
                     curveEnabled, curveMode, curveStrength, curveStart, curveSpeed, retroTerrain));
             pack.addFile("shaders/gbuffers_terrain.fsh", generateTerrainFsh(terrainTint, pbrEnabled, pomEnabled, pbrMode,
                     pbrNormalStrength, pbrAutoBump, pbrAoStrength, pbrPomDepth, pbrPomSteps, pbrPomSelfShadow, pbrPomMaxDist,
-                    retroTerrain, retroHelper));
+                    retroTerrain, retroHelper, emissiveEnabled));
             pack.addFile("shaders/gbuffers_water.vsh", generateWaterVsh(waterEnabled, waterWaveHeight, waterWaveSpeed,
                     curveEnabled, curveMode, curveStrength, curveStart, curveSpeed, retroWater || retroTerrain));
-            pack.addFile("shaders/gbuffers_water.fsh", generateWaterFsh(pbrEnabled, retroWater, retroTerrain, retroHelper));
+            pack.addFile("shaders/gbuffers_water.fsh", generateWaterFsh(pbrEnabled, retroWater, retroTerrain, retroHelper, emissiveEnabled));
             pack.addFile("shaders/gbuffers_entities.vsh", generateEntityVsh(pbrEnabled, curveEnabled, curveMode, curveStrength, curveStart, curveSpeed));
-            pack.addFile("shaders/gbuffers_entities.fsh", generateEntityFsh(pbrEnabled, pbrMode, pbrNormalStrength, pbrAutoBump, 0.0f, retroEntities, retroHelper));
+            pack.addFile("shaders/gbuffers_entities.fsh", generateEntityFsh(pbrEnabled, pbrMode, pbrNormalStrength, pbrAutoBump, 0.0f, retroEntities, retroHelper, emissiveEnabled));
             pack.addFile("shaders/gbuffers_hand.vsh", generateEntityVsh(pbrEnabled, false, 0, 0.0f, 0.0f, 1.0f));
-            pack.addFile("shaders/gbuffers_hand.fsh", generateEntityFsh(pbrEnabled, pbrMode, pbrNormalStrength, pbrAutoBump, 7.0f / 255.0f, retroHand, retroHelper));
+            pack.addFile("shaders/gbuffers_hand.fsh", generateEntityFsh(pbrEnabled, pbrMode, pbrNormalStrength, pbrAutoBump, 7.0f / 255.0f, retroHand, retroHelper, emissiveEnabled));
             pack.addFile("shaders/gbuffers_hand_water.vsh", generateEntityVsh(pbrEnabled, false, 0, 0.0f, 0.0f, 1.0f));
-            pack.addFile("shaders/gbuffers_hand_water.fsh", generateEntityFsh(pbrEnabled, pbrMode, pbrNormalStrength, pbrAutoBump, 7.0f / 255.0f, retroHand, retroHelper));
+            pack.addFile("shaders/gbuffers_hand_water.fsh", generateEntityFsh(pbrEnabled, pbrMode, pbrNormalStrength, pbrAutoBump, 7.0f / 255.0f, retroHand, retroHelper, emissiveEnabled));
+
+            if (features.contains(ShaderFeature.ALBEDO_BUFFER)) {
+                for (String program : new String[]{"gbuffers_terrain", "gbuffers_water", "gbuffers_entities", "gbuffers_hand", "gbuffers_hand_water"}) {
+                    String path = "shaders/" + program + ".fsh";
+                    pack.addFile(path, appendAlbedoOutput(pack.getFile(path)));
+                }
+            }
+
+            if (curveEnabled) {
+                // Programs without a file fall back to the vanilla shader, which ignores the curvature.
+                String overlayVsh = generateOverlayVsh(curveMode, curveStrength, curveStart, curveSpeed);
+                for (OverlayPass overlay : OverlayPass.values()) {
+                    pack.addFile("shaders/" + overlay.program + ".vsh", overlayVsh);
+                    pack.addFile("shaders/" + overlay.program + ".fsh", generateOverlayFsh(overlay));
+                }
+            }
 
             if (features.contains(ShaderFeature.SHADOW_MAP)) {
-                pack.addFile("shaders/shadow.vsh", generateShadowVsh(wavingEnabled, windStrength, windSpeed,
-                        curveEnabled, curveMode, curveStrength, curveStart, curveSpeed));
-                pack.addFile("shaders/shadow.fsh", generateShadowFsh());
+                String shadowVsh = generateShadowVsh(wavingEnabled, windStrength, windSpeed,
+                        curveEnabled, curveMode, curveStrength, curveStart, curveSpeed);
+                for (ShadowPass shadowPass : ShadowPass.values()) {
+                    pack.addFile("shaders/" + shadowPass.program + ".vsh", shadowVsh);
+                    pack.addFile("shaders/" + shadowPass.program + ".fsh", generateShadowFsh(shadowPass));
+                }
             }
         }
         if (needsWeather) {
@@ -107,19 +131,137 @@ public final class WorldShaderGenerator {
         }
     }
 
+    /** Adds colortex9 as the last draw buffer of a surface shader; all of them hold the unlit color in {@code albedo}. */
+    private static String appendAlbedoOutput(String fsh) {
+        Matcher buffers = Pattern.compile("DRAWBUFFERS:(\\d+)").matcher(fsh);
+        if (!buffers.find()) {
+            throw new IllegalStateException("Surface shader without DRAWBUFFERS directive");
+        }
+        int slot = buffers.group(1).length();
+        int mainEnd = fsh.lastIndexOf('}');
+        return fsh.substring(0, buffers.end()) + "9" + fsh.substring(buffers.end(), mainEnd)
+                + "    gl_FragData[" + slot + "] = albedo;\n" + fsh.substring(mainEnd);
+    }
+
+    /**
+     * Extra geometry passes that must follow the world curvature. gbuffers_line is left out on purpose: Iris
+     * cannot link it here (gl_Vertex collides with iris_Position), which hides the block outline entirely.
+     */
+    private enum OverlayPass {
+        SPIDER_EYES("gbuffers_spidereyes", false),
+        ARMOR_GLINT("gbuffers_armor_glint", false),
+        BEACON_BEAM("gbuffers_beaconbeam", false),
+        PARTICLES("gbuffers_particles", true);
+
+        private final String program;
+        private final boolean lit;
+
+        OverlayPass(String program, boolean lit) {
+            this.program = program;
+            this.lit = lit;
+        }
+    }
+
+    /** shadowcolor0 = blocker albedo, shadowcolor1.r = 1 when the nearest opaque blocker is an entity. */
+    private enum ShadowPass {
+        TERRAIN("shadow", "01", "    gl_FragData[1] = vec4(0.0, 0.0, 0.0, 1.0);\n"),
+        ENTITIES("shadow_entities", "01", "    gl_FragData[1] = vec4(1.0, 0.0, 0.0, 1.0);\n"),
+        // Glass must not overwrite the blocker flag of what stands behind it
+        TRANSLUCENT("shadow_water", "0", "");
+
+        private final String program;
+        private final String drawBuffers;
+        private final String blockerFlag;
+
+        ShadowPass(String program, String drawBuffers, String blockerFlag) {
+            this.program = program;
+            this.drawBuffers = drawBuffers;
+            this.blockerFlag = blockerFlag;
+        }
+    }
+
+    private static String generateOverlayVsh(int curveMode, float curveStrength, float curveStart, float curveSpeed) {
+        return """
+                /* Generated by Ambiantica Shader Studio */
+                #version 330 compatibility
+
+                uniform float frameTimeCounter;
+                uniform vec3 cameraPosition;
+                uniform mat4 gbufferModelView;
+                uniform mat4 gbufferModelViewInverse;
+
+                varying vec4 lmcoord;
+                varying vec4 texcoord;
+                varying vec4 glcolor;
+
+                """ + curvatureGlslHelper() + """
+                void main() {
+                    texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+                    lmcoord = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+                    glcolor = gl_Color;
+                """ + curvedEntityPositionGlsl(curveMode, curveStrength, curveStart, curveSpeed) + """
+                }
+                """;
+    }
+
+    /** Only colortex0 is written so the material IDs and normals underneath stay intact. */
+    private static String generateOverlayFsh(OverlayPass overlay) {
+        String light = overlay.lit ? "    color *= texture2D(lightmap, lmcoord.st);\n" : "";
+        return """
+                /* Generated by Ambiantica Shader Studio */
+                #version 330 compatibility
+
+                /* DRAWBUFFERS:0 */
+
+                uniform sampler2D gtexture;
+                uniform sampler2D lightmap;
+                uniform float alphaTestRef;
+
+                varying vec4 lmcoord;
+                varying vec4 texcoord;
+                varying vec4 glcolor;
+
+                void main() {
+                    vec4 color = texture2D(gtexture, texcoord.st) * glcolor;
+                    if (color.a < alphaTestRef) discard;
+                """ + light + """
+                    gl_FragData[0] = color;
+                }
+                """;
+    }
+
+    /**
+     * Shared by entities and overlays: overlays such as the enchantment glint use an EQUAL depth test, so both
+     * must run the exact same math, and fall back to ftransform() inside the flat radius to match the held item.
+     */
+    private static String curvedEntityPositionGlsl(int curveMode, float curveStrength, float curveStart, float curveSpeed) {
+        return String.format(java.util.Locale.US,
+                "    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;\n" +
+                "    vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;\n" +
+                "    vec3 absWorld = playerPos + cameraPosition;\n" +
+                "    float curveOffset = evalWorldCurvatureOffset(playerPos, absWorld, %d, %.6f, %.2f, %.2f);\n" +
+                "    gl_Position = ftransform();\n" +
+                "    if (curveOffset != 0.0) {\n" +
+                "        playerPos.y += curveOffset;\n" +
+                "        gl_Position = gl_ProjectionMatrix * (gbufferModelView * vec4(playerPos, 1.0));\n" +
+                "    }\n",
+                curveMode, curveStrength, curveStart, curveSpeed);
+    }
+
     private static String generateBlockProperties() {
         return """
                 # Ambiantica Block Material Mapping for Iris (MC 1.21.1+)
+                # Iris block tags use the % prefix (# is silently read as an unknown block id)
                 # 10001: Ground Grass, Plants, Vines, Flowers, Saplings, Crops & Seagrass (anchored lower vertices)
-                block.10001 = minecraft:short_grass minecraft:tall_grass minecraft:fern minecraft:large_fern minecraft:dead_bush minecraft:sugar_cane minecraft:vine minecraft:cave_vines minecraft:cave_vines_plant minecraft:weeping_vines minecraft:weeping_vines_plant minecraft:twisting_vines minecraft:twisting_vines_plant minecraft:hanging_roots minecraft:big_dripleaf minecraft:big_dripleaf_stem minecraft:small_dripleaf minecraft:spore_blossom minecraft:pink_petals minecraft:bamboo minecraft:azalea minecraft:flowering_azalea minecraft:seagrass minecraft:tall_seagrass minecraft:kelp minecraft:kelp_plant minecraft:glow_lichen minecraft:wheat minecraft:carrots minecraft:potatoes minecraft:beetroots minecraft:sweet_berry_bush #minecraft:flowers #minecraft:saplings #minecraft:crops
+                block.10001 = minecraft:short_grass minecraft:tall_grass minecraft:fern minecraft:large_fern minecraft:dead_bush minecraft:sugar_cane minecraft:vine minecraft:cave_vines minecraft:cave_vines_plant minecraft:weeping_vines minecraft:weeping_vines_plant minecraft:twisting_vines minecraft:twisting_vines_plant minecraft:hanging_roots minecraft:big_dripleaf minecraft:big_dripleaf_stem minecraft:small_dripleaf minecraft:spore_blossom minecraft:pink_petals minecraft:bamboo minecraft:azalea minecraft:flowering_azalea minecraft:seagrass minecraft:tall_seagrass minecraft:kelp minecraft:kelp_plant minecraft:glow_lichen minecraft:wheat minecraft:carrots minecraft:potatoes minecraft:beetroots minecraft:sweet_berry_bush %minecraft:small_flowers %minecraft:tall_flowers %minecraft:saplings %minecraft:crops
                 # 10002: Tree Leaves
-                block.10002 = #minecraft:leaves
+                block.10002 = minecraft:oak_leaves minecraft:spruce_leaves minecraft:birch_leaves minecraft:jungle_leaves minecraft:acacia_leaves minecraft:dark_oak_leaves minecraft:mangrove_leaves minecraft:cherry_leaves minecraft:azalea_leaves minecraft:flowering_azalea_leaves %minecraft:leaves
                 # 10003: Water
                 block.10003 = minecraft:water
                 # 10004: Emissive, Torches, Froglights & Glowing Ores
-                block.10004 = minecraft:glowstone minecraft:sea_lantern minecraft:shroomlight minecraft:torch minecraft:wall_torch minecraft:soul_torch minecraft:soul_wall_torch minecraft:lantern minecraft:soul_lantern minecraft:redstone_lamp minecraft:jack_o_lantern minecraft:end_rod minecraft:beacon minecraft:campfire minecraft:soul_campfire minecraft:crying_obsidian minecraft:respawn_anchor minecraft:ochre_froglight minecraft:verdant_froglight minecraft:pearlescent_froglight minecraft:amethyst_cluster #minecraft:candles #minecraft:ores
+                block.10004 = minecraft:glowstone minecraft:sea_lantern minecraft:shroomlight minecraft:torch minecraft:wall_torch minecraft:soul_torch minecraft:soul_wall_torch minecraft:lantern minecraft:soul_lantern minecraft:redstone_lamp minecraft:jack_o_lantern minecraft:end_rod minecraft:beacon minecraft:campfire minecraft:soul_campfire minecraft:crying_obsidian minecraft:respawn_anchor minecraft:ochre_froglight minecraft:verdant_froglight minecraft:pearlescent_froglight minecraft:amethyst_cluster minecraft:redstone_ore:lit=true minecraft:deepslate_redstone_ore:lit=true minecraft:candle:lit=true minecraft:white_candle:lit=true minecraft:orange_candle:lit=true minecraft:magenta_candle:lit=true minecraft:light_blue_candle:lit=true minecraft:yellow_candle:lit=true minecraft:lime_candle:lit=true minecraft:pink_candle:lit=true minecraft:gray_candle:lit=true minecraft:light_gray_candle:lit=true minecraft:cyan_candle:lit=true minecraft:purple_candle:lit=true minecraft:blue_candle:lit=true minecraft:brown_candle:lit=true minecraft:green_candle:lit=true minecraft:red_candle:lit=true minecraft:black_candle:lit=true
                 # 10005: Glass & Ice
-                block.10005 = minecraft:glass #minecraft:glass_panes #minecraft:stained_glass minecraft:ice minecraft:packed_ice minecraft:blue_ice
+                block.10005 = minecraft:glass minecraft:white_stained_glass minecraft:orange_stained_glass minecraft:magenta_stained_glass minecraft:light_blue_stained_glass minecraft:yellow_stained_glass minecraft:lime_stained_glass minecraft:pink_stained_glass minecraft:gray_stained_glass minecraft:light_gray_stained_glass minecraft:cyan_stained_glass minecraft:purple_stained_glass minecraft:blue_stained_glass minecraft:brown_stained_glass minecraft:green_stained_glass minecraft:red_stained_glass minecraft:black_stained_glass minecraft:glass_pane minecraft:white_stained_glass_pane minecraft:orange_stained_glass_pane minecraft:magenta_stained_glass_pane minecraft:light_blue_stained_glass_pane minecraft:yellow_stained_glass_pane minecraft:lime_stained_glass_pane minecraft:pink_stained_glass_pane minecraft:gray_stained_glass_pane minecraft:light_gray_stained_glass_pane minecraft:cyan_stained_glass_pane minecraft:purple_stained_glass_pane minecraft:blue_stained_glass_pane minecraft:brown_stained_glass_pane minecraft:green_stained_glass_pane minecraft:red_stained_glass_pane minecraft:black_stained_glass_pane minecraft:ice minecraft:packed_ice minecraft:blue_ice
                 # 10006: Lava & Magma
                 block.10006 = minecraft:lava minecraft:magma_block
                 """;
@@ -198,9 +340,9 @@ public final class WorldShaderGenerator {
                         return vec3(waveX, 0.0, waveZ) * strength;
                     }
                     if (abs(matId - 10002.0) < 0.5) {
-                        float waveX = sin(t * 1.7 + worldPos.x * 0.9 + worldPos.y * 0.7) * 0.08;
-                        float waveY = sin(t * 2.3 + worldPos.y * 1.1 + worldPos.z * 0.9) * 0.04;
-                        float waveZ = cos(t * 1.5 + worldPos.z * 0.9 + worldPos.x * 0.6) * 0.08;
+                        float waveX = sin(t * 1.7 + worldPos.x * 0.9 + worldPos.y * 0.7) * 0.28;
+                        float waveY = sin(t * 2.3 + worldPos.y * 1.1 + worldPos.z * 0.9) * 0.14;
+                        float waveZ = cos(t * 1.5 + worldPos.z * 0.9 + worldPos.x * 0.6) * 0.28;
                         return vec3(waveX, waveY, waveZ) * strength;
                     }
                     return vec3(0.0);
@@ -306,7 +448,7 @@ public final class WorldShaderGenerator {
     private static String generateTerrainFsh(String terrainTint, boolean pbrEnabled, boolean pomEnabled, int pbrMode,
                                              float normalStrength, float autoBump, float aoStrength,
                                              float pomDepth, int pomSteps, float pomSelfShadow, float pomMaxDist,
-                                             boolean retroTerrain, String retroHelper) {
+                                             boolean retroTerrain, String retroHelper, boolean emissiveEnabled) {
         String retroVaryings = retroTerrain ? "varying vec2 retroTileMin;\nvarying vec2 retroTileSpan;\n" : "";
         String retroFn = retroTerrain ? retroHelper : "";
         if (!pbrEnabled) {
@@ -361,7 +503,7 @@ public final class WorldShaderGenerator {
                 /* Generated by Ambiantica Shader Studio */
                 #version 330 compatibility
 
-                /* DRAWBUFFERS:0127 */
+                /* DRAWBUFFERS:%s */
 
                 uniform sampler2D gtexture;
                 uniform sampler2D lightmap;
@@ -444,9 +586,11 @@ public final class WorldShaderGenerator {
                     gl_FragData[0] = finalCol;
                     gl_FragData[1] = vec4(materialId, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
                     gl_FragData[2] = vec4(finalWorldN * 0.5 + 0.5, 1.0);
-                    gl_FragData[7] = vec4(smoothOut, f0Out, specTex.b, emissive);
+                    gl_FragData[3] = vec4(smoothOut, f0Out, specTex.b, emissive);
+                %s
                 }
                 """,
+                emissiveEnabled ? "01278" : "0127",
                 pomVaryings,
                 pomBlock,
                 pomEnabled ? String.format(java.util.Locale.US, """
@@ -494,7 +638,13 @@ public final class WorldShaderGenerator {
                     }
                     """, pbrMode, pomMaxDist, pomMaxDist, pomMaxDist, pomDepth, pomSteps, pomSteps, pomSteps, pomSelfShadow, pomDepth, pomSelfShadow) : "",
                 pbrAlbedoExpr,
-                pbrMode, normalStrength, pbrMode, pbrMode, autoBump, autoBump, autoBump, pbrMode, aoStrength, pbrMode, terrainTint);
+                pbrMode, normalStrength, pbrMode, pbrMode, autoBump, autoBump, autoBump, pbrMode, aoStrength, pbrMode, terrainTint,
+                !emissiveEnabled ? "" : """
+                    float emitMat = (abs(materialId - 3.0 / 255.0) < 0.002 || abs(materialId - 6.0 / 255.0) < 0.002)
+                            ? smoothstep(0.30, 0.70, max(albedo.r, max(albedo.g, albedo.b))) : 0.0;
+                    vec3 radiance = albedo.rgb * lm.rgb * max(emitMat, smoothstep(0.02, 0.15, emissive));
+                    gl_FragData[4] = vec4(radiance, abs(viewPosFrag.z) * (radiance.r + radiance.g + radiance.b));
+                """);
     }
 
     private static String generateWaterVsh(boolean waterEnabled, float waveHeight, float waveSpeed,
@@ -575,12 +725,14 @@ public final class WorldShaderGenerator {
                 """;
     }
 
-    private static String generateWaterFsh(boolean pbrEnabled, boolean retroWater, boolean retroGlass, String retroHelper) {
-        String db = pbrEnabled ? "/* DRAWBUFFERS:0127 */" : "/* DRAWBUFFERS:012 */";
+    private static String generateWaterFsh(boolean pbrEnabled, boolean retroWater, boolean retroGlass, String retroHelper, boolean emissiveEnabled) {
+        String db = pbrEnabled ? "/* DRAWBUFFERS:0127" + (emissiveEnabled ? "8" : "") + " */" : "/* DRAWBUFFERS:012 */";
         String pbrOut = pbrEnabled
                 ? "    float smoothWater = (isWaterBlock > 0.5) ? 0.94 : 0.85;\n" +
                   "    float f0Water = (isWaterBlock > 0.5) ? 0.02 : 0.04;\n" +
-                  "    gl_FragData[7] = vec4(smoothWater, f0Water, 0.0, 0.0);\n"
+                  // gl_FragData[n] targets the n-th DRAWBUFFERS entry, so colortex7 is slot 3 of "0127"
+                  "    gl_FragData[3] = vec4(smoothWater, f0Water, 0.0, 0.0);\n"
+                  + (emissiveEnabled ? "    gl_FragData[4] = vec4(0.0);\n" : "")
                 : "";
         boolean anyRetro = retroWater || retroGlass;
         String retroVar = anyRetro ? "varying vec2 retroTileMin;\nvarying vec2 retroTileSpan;\nvarying float retroHasTile;\n" : "";
@@ -635,13 +787,7 @@ public final class WorldShaderGenerator {
                 : "";
         String curveHelper = curveEnabled ? curvatureGlslHelper() : "";
         String posTransform = curveEnabled
-                ? String.format(java.util.Locale.US,
-                        "    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;\n" +
-                        "    vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;\n" +
-                        "    vec3 absWorld = playerPos + cameraPosition;\n" +
-                        "    playerPos.y += evalWorldCurvatureOffset(playerPos, absWorld, %d, %.6f, %.2f, %.2f);\n" +
-                        "    gl_Position = gl_ProjectionMatrix * (gbufferModelView * vec4(playerPos, 1.0));\n",
-                        curveMode, curveStrength, curveStart, curveSpeed)
+                ? curvedEntityPositionGlsl(curveMode, curveStrength, curveStart, curveSpeed)
                 : "    gl_Position = ftransform();\n";
         return """
                 /* Generated by Ambiantica Shader Studio */
@@ -671,7 +817,7 @@ public final class WorldShaderGenerator {
     }
 
     private static String generateEntityFsh(boolean pbrEnabled, int pbrMode, float normalStrength, float autoBump, float matIdNormalized,
-                                            boolean retroActive, String retroHelper) {
+                                            boolean retroActive, String retroHelper, boolean emissiveEnabled) {
         String retroFn = retroActive ? retroHelper : "";
         if (!pbrEnabled) {
             String albedoLine = retroActive
@@ -713,7 +859,7 @@ public final class WorldShaderGenerator {
                 /* Generated by Ambiantica Shader Studio */
                 #version 330 compatibility
 
-                /* DRAWBUFFERS:0127 */
+                /* DRAWBUFFERS:%s */
 
                 uniform sampler2D gtexture;
                 uniform sampler2D lightmap;
@@ -773,9 +919,11 @@ public final class WorldShaderGenerator {
                     gl_FragData[0] = albedo * lm;
                     gl_FragData[1] = vec4(%.6f, clamp(lmcoord.s, 0.0, 1.0), clamp(lmcoord.t, 0.0, 1.0), 1.0);
                     gl_FragData[2] = vec4(finalWorldN * 0.5 + 0.5, 1.0);
-                    gl_FragData[7] = vec4(specTex.r, specTex.g, specTex.b, emissive);
+                    gl_FragData[3] = vec4(specTex.r, specTex.g, specTex.b, emissive);
+                %s
                 }
-                """, retroFn, pbrAlbedoLine, pbrMode, normalStrength, pbrMode, pbrMode, autoBump, autoBump, autoBump, matIdNormalized);
+                """, emissiveEnabled ? "01278" : "0127", retroFn, pbrAlbedoLine, pbrMode, normalStrength, pbrMode, pbrMode, autoBump, autoBump, autoBump, matIdNormalized,
+                emissiveEnabled ? "    gl_FragData[4] = vec4(0.0);" : "");
     }
 
     private static String generateShadowVsh(boolean wavingEnabled, float windStrength, float windSpeed,
@@ -814,6 +962,7 @@ public final class WorldShaderGenerator {
                 varying vec4 texcoord;
                 varying vec4 glcolor;
                 varying float isCutoutFoliage;
+                varying float isWaterBlock;
 
                 """ + (wavingEnabled ? windGlslHelper() : "")
                   + (curveEnabled ? curvatureGlslHelper() : "") + """
@@ -821,6 +970,7 @@ public final class WorldShaderGenerator {
                     texcoord = gl_TextureMatrix[0] * gl_MultiTexCoord0;
                     glcolor = gl_Color;
                     isCutoutFoliage = (abs(mc_Entity.x - 10001.0) < 0.5 || abs(mc_Entity.x - 10002.0) < 0.5) ? 1.0 : 0.0;
+                    isWaterBlock = (abs(mc_Entity.x - 10003.0) < 0.5) ? 1.0 : 0.0;
 
                     vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
                 """ + waveCall + """
@@ -832,10 +982,13 @@ public final class WorldShaderGenerator {
                 """;
     }
 
-    private static String generateShadowFsh() {
+    private static String generateShadowFsh(ShadowPass pass) {
         return """
                 /* Generated by Ambiantica Shader Studio */
                 #version 330 compatibility
+
+                /* DRAWBUFFERS:""" + pass.drawBuffers + " */" + """
+
 
                 uniform sampler2D gtexture;
                 uniform float alphaTestRef;
@@ -843,14 +996,18 @@ public final class WorldShaderGenerator {
                 varying vec4 texcoord;
                 varying vec4 glcolor;
                 varying float isCutoutFoliage;
+                varying float isWaterBlock;
 
                 void main() {
+                    // Water is translucent too, but it must not act as stained glass in shadowtex0/shadowcolor0
+                    if (isWaterBlock > 0.5) discard;
                     // Sample mip-0 explicitly so 16x16 cutout holes inside tree leaves are never blurred shut,
                     // while allowing translucent stained glass (non-foliage alpha < 0.45) to write into shadowcolor0.
                     vec4 albedo = textureGrad(gtexture, texcoord.st, vec2(0.0), vec2(0.0)) * glcolor;
                     float cutThresh = (isCutoutFoliage > 0.5) ? max(alphaTestRef, 0.45) : max(alphaTestRef, 0.02);
                     if (albedo.a < cutThresh) discard;
                     gl_FragData[0] = albedo;
+                """ + pass.blockerFlag + """
                 }
                 """;
     }

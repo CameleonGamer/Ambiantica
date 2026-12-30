@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
@@ -129,7 +130,7 @@ public class GodraysNode extends Node {
 
                         if (sCoord.x > 0.001 && sCoord.x < 0.999 && sCoord.y > 0.001 && sCoord.y < 0.999 && sCoord.z < 1.0) {
                             float sd = texture2D(shadowtex1, sCoord.xy).r;
-                            float lit = step(sCoord.z - 0.0025, sd);
+                            float lit = step(sCoord.z - 0.0011, sd);
                             if (lit > 0.5) {
                                 float streak = 1.0;
                                 if (ws > 0.005) {

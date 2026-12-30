@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui.widget;
 
 import com.ambiantica.ui.DrawUtils;
@@ -54,7 +58,7 @@ public class BlenderDropdownWidget extends ClickableWidget {
         if (cachedLabel == null || cachedIndex != selectedIndex || cachedW != maxW) {
             cachedIndex = selectedIndex;
             cachedW = maxW;
-            cachedLabel = Text.literal(tr.trimToWidth(current, maxW)).setStyle(UITheme.STUDIO_STYLE);
+            cachedLabel = Text.literal(tr.trimToWidth(current, maxW)).setStyle(UITheme.studioStyle());
         }
         context.drawText(tr, cachedLabel, x + 7, y + (h - 8) / 2, hov ? theme.textBright : theme.textPrimary, false);
         DrawUtils.drawIcon(context, DrawUtils.Icon.CHEVRON_DOWN, x + w - 13.0f, y + (h - 8.0f) * 0.5f, 8.0f, theme.textMuted);

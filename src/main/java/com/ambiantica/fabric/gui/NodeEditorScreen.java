@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.fabric.gui;
 
 import com.ambiantica.core.ProjectManager;
@@ -33,7 +37,6 @@ public class NodeEditorScreen extends Screen {
     private final StudioModalsView modalsView;
 
     private final double[] minimapBoundsScratch = new double[4];
-    private final Text hintControlsCached;
     private boolean openDebugOnInit = false;
 
     public NodeEditorScreen() {
@@ -41,7 +44,7 @@ public class NodeEditorScreen extends Screen {
     }
 
     public NodeEditorScreen(NodeGraph initialGraph) {
-        super(AmbianticaI18n.text("gui.ambiantica.title", "AMBIANTICA STUDIO"));
+        super(AmbianticaI18n.text("gui.ambiantica.title", "Ambiantica"));
         ProjectManager pm = ProjectManager.getInstance();
         NodeGraph g = initialGraph != null ? initialGraph : pm.getActiveGraph();
         UndoRedoManager undo = new UndoRedoManager();
@@ -63,8 +66,6 @@ public class NodeEditorScreen extends Screen {
 
         this.panelsView = new StudioPanelsView(ui);
         this.modalsView = new StudioModalsView(ui);
-        this.hintControlsCached = AmbianticaI18n.text("gui.ambiantica.hint.controls",
-                "Drag/MMB: Pan | Shift: Box | Ctrl: Cut | H: Collapse | L: Arrange | T/N: Panels | RMB Drag: 3D Look");
     }
 
     public void openDebugModalOnInit() {
@@ -75,6 +76,10 @@ public class NodeEditorScreen extends Screen {
     protected void init() {
         super.init();
         ui.lastScreenWidth = this.width;
+        if (UITheme.syncFontScale(this.client != null ? this.client.getWindow().getScaleFactor() : 1.0)) {
+            ui.clearTextCaches();
+            nodeWidgetCache.clear();
+        }
         if (openDebugOnInit) {
             openDebugOnInit = false;
             openDebugModal();
@@ -129,7 +134,7 @@ public class NodeEditorScreen extends Screen {
         int canvasH = Math.max(1, this.height - ui.topBarHeight);
 
         // 1. Central Canvas strictly clipped by enableScissor (never bleeds behind sidebars or header)
-        context.enableScissor(canvasX, canvasY, canvasX + canvasW, canvasY + canvasH);
+        DrawUtils.pushClip(context, canvasX, canvasY, canvasX + canvasW, canvasY + canvasH);
 
         DrawUtils.drawGrid(context, canvasX, canvasY, canvasW, canvasH,
                 ui.canvas.getPanX(), ui.canvas.getPanY(), ui.canvas.getZoom(),
@@ -158,7 +163,7 @@ public class NodeEditorScreen extends Screen {
         }
         renderWorldCameraHint(context, leftW, rightW, theme);
 
-        context.disableScissor();
+        DrawUtils.popClip(context);
 
         ui.hoveredPaletteNode = null;
 
@@ -182,6 +187,11 @@ public class NodeEditorScreen extends Screen {
         }
         if (ui.isQuickAddOpen) {
             modalsView.renderQuickAddPopup(context, this.textRenderer, mouseX, mouseY, this.width, this.height);
+        }
+        // A pending deletion never outlives the dialog it was asked in
+        if (ui.pendingDelete != null
+                && !(StudioUiContext.PENDING_BUGS.equals(ui.pendingDelete) ? ui.isDebugModalOpen : ui.isProjectModalOpen)) {
+            ui.pendingDelete = null;
         }
         if (ui.isSettingsModalOpen) {
             modalsView.renderSettingsModal(context, this.textRenderer, mouseX, mouseY, this.width, this.height);
@@ -273,9 +283,9 @@ public class NodeEditorScreen extends Screen {
         getMinimapBounds(leftW, rightW, minimapRectScratch);
         int mx = minimapRectScratch[0], my = minimapRectScratch[1], mw = minimapRectScratch[2], mh = minimapRectScratch[3];
 
-        DrawUtils.fillShadow(ctx, mx, my, mw, mh, 5, 2);
-        DrawUtils.fillRoundedRect(ctx, mx, my, mw, mh, 5, (0xD8 << 24) | (theme.panelHeaderBg & 0x00FFFFFF));
-        DrawUtils.strokeRoundedRect(ctx, mx, my, mw, mh, 5, 1.0f, theme.borderColor);
+        int cr = UITheme.controlCornerRadius();
+        DrawUtils.fillRoundedRect(ctx, mx, my, mw, mh, cr, DrawUtils.withAlpha(theme.panelBg, 0xD8));
+        DrawUtils.strokeRoundedRect(ctx, mx, my, mw, mh, cr, 1.0f, theme.borderColor);
 
         computeMinimapWorldBounds(leftW, rightW, minimapBoundsScratch);
         double spanX = Math.max(100.0, minimapBoundsScratch[2] - minimapBoundsScratch[0]);
@@ -301,7 +311,7 @@ public class NodeEditorScreen extends Screen {
         vy1 = Math.max(my + 2, Math.min(my + mh - 3, vy1));
         vx2 = Math.max(vx1 + 4, Math.min(mx + mw - 2, vx2));
         vy2 = Math.max(vy1 + 4, Math.min(my + mh - 2, vy2));
-        DrawUtils.strokeRoundedRect(ctx, vx1, vy1, vx2 - vx1, vy2 - vy1, 2, 1.0f, 0xCCFFFFFF);
+        DrawUtils.strokeRoundedRect(ctx, vx1, vy1, vx2 - vx1, vy2 - vy1, 1, 1.0f, DrawUtils.withAlpha(theme.textMuted, 0xB0));
     }
 
     private void jumpPanViaMinimap(double mouseX, double mouseY) {
@@ -324,17 +334,45 @@ public class NodeEditorScreen extends Screen {
     }
 
     private void renderWorldCameraHint(DrawContext ctx, int leftW, int rightW, UITheme.StudioTheme theme) {
-        Text hintTxt = AmbianticaI18n.text("gui.ambiantica.hint.controls",
-                "Drag/MMB: Pan | Shift: Box | Ctrl: Cut | H: Collapse | L: Arrange | T/N: Panels | RMB Drag: 3D Look");
-        int bw = Math.min(this.width - leftW - rightW - 156, this.textRenderer.getWidth(hintTxt) + 18);
-        if (bw < 140) return;
-        int bh = 19, bx = leftW + 12, by = this.height - bh - 10;
-        DrawUtils.fillRoundedRect(ctx, bx, by, bw, bh, 4, (0xAA << 24) | (theme.panelHeaderBg & 0x00FFFFFF));
-        DrawUtils.strokeRoundedRect(ctx, bx, by, bw, bh, 4, 1.0f, theme.borderColor);
-        Text shown = this.textRenderer.getWidth(hintTxt) <= bw - 12
-                ? hintTxt
-                : AmbianticaI18n.cachedLiteral(this.textRenderer.trimToWidth(hintTxt.getString(), bw - 12));
-        ctx.drawText(this.textRenderer, shown, bx + 7, by + 6, theme.textMuted, false);
+        // "Gesture: action | Gesture: action", drawn as key/action pairs; pairs that do not fit are dropped whole
+        String raw = AmbianticaI18n.text("gui.ambiantica.hint.controls",
+                "Drag: Pan | Shift: Box select | Ctrl: Cut | H: Collapse | L: Arrange | Right drag: Look around").getString();
+        if (!raw.equals(hintSource)) {
+            hintSource = raw;
+            hintPairs = raw.split("\\s*\\|\\s*");
+        }
+        int maxW = this.width - leftW - rightW - 164;
+        int count = 0;
+        int contentW = 0;
+        while (count < hintPairs.length) {
+            int next = contentW + (count > 0 ? 14 : 0) + hintPairWidth(hintPairs[count]);
+            if (next + 16 > maxW) break;
+            contentW = next;
+            count++;
+        }
+        if (count == 0) return;
+        int bh = 20, bx = leftW + 12, by = this.height - bh - 12;
+        DrawUtils.fillRoundedRect(ctx, bx, by, contentW + 16, bh, UITheme.controlCornerRadius(), DrawUtils.withAlpha(theme.panelBg, 0xD8));
+        int x = bx + 8;
+        for (int i = 0; i < count; i++) {
+            String[] pair = hintPairs[i].split("\\s*:\\s*", 2);
+            Text key = AmbianticaI18n.cachedLiteral(pair[0]);
+            ctx.drawText(this.textRenderer, key, x, by + 6, theme.textPrimary, false);
+            if (pair.length > 1) {
+                ctx.drawText(this.textRenderer, AmbianticaI18n.cachedLiteral(pair[1]),
+                        x + this.textRenderer.getWidth(key) + 5, by + 6, theme.textMuted, false);
+            }
+            x += hintPairWidth(hintPairs[i]) + 14;
+        }
+    }
+
+    private String hintSource = null;
+    private String[] hintPairs = new String[0];
+
+    private int hintPairWidth(String rawPair) {
+        String[] pair = rawPair.split("\\s*:\\s*", 2);
+        int w = this.textRenderer.getWidth(AmbianticaI18n.cachedLiteral(pair[0]));
+        return pair.length > 1 ? w + 5 + this.textRenderer.getWidth(AmbianticaI18n.cachedLiteral(pair[1])) : w;
     }
 
     // --- Input Handling ---
@@ -505,7 +543,7 @@ public class NodeEditorScreen extends Screen {
             return true;
         }
         if (ui.activeSlider != null) {
-            ui.canvas.recordSnapshot(ui.sliderStartSnapshot, "Adjust Slider");
+            ui.canvas.recordSnapshot(ui.sliderStartSnapshot, AmbianticaI18n.tr("gui.ambiantica.undo.slider", "Adjust slider"));
             ui.sliderStartSnapshot = null;
             ui.activeSlider = null;
             ui.markGraphModified();
@@ -645,6 +683,7 @@ public class NodeEditorScreen extends Screen {
         if (keyCode == 256) {
             if (ui.isQuickAddOpen) { closeQuickAdd(); return true; }
             if (ui.isSettingsModalOpen) { ui.isSettingsModalOpen = false; return true; }
+            if (ui.pendingDelete != null) { ui.pendingDelete = null; return true; }
             if (ui.isProjectModalOpen) { ui.isProjectModalOpen = false; ui.clearFocusedField(); return true; }
             if (ui.isExportModalOpen) { ui.isExportModalOpen = false; ui.clearFocusedField(); return true; }
             if (ui.isGlslModalOpen) { ui.isGlslModalOpen = false; return true; }
@@ -1133,21 +1172,21 @@ public class NodeEditorScreen extends Screen {
                 ui.lastReloadReport = report;
                 ui.shaderDirty = false;
 
-                String prefix = ui.isolatedPreviewNodeId != null ? "[PREVIEW] " : "";
+                String prefix = ui.isolatedPreviewNodeId != null ? AmbianticaI18n.tr("gui.ambiantica.toast.preview_prefix", "Preview: ") : "";
                 if (report.success()) {
-                    ui.showToast(prefix + report.summary(), ui.isolatedPreviewNodeId != null ? 0xFF22D3EE : theme.accentSuccess);
+                    ui.showToast(prefix + AmbianticaI18n.tr("gui.ambiantica.toast.iris_ok", "Shaderpack active in Iris"), theme.accentSuccess);
                 } else if (report.irisDetected()) {
-                    ui.showToast(report.summary(), theme.accentDanger);
+                    ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.iris_error", "Iris reported a problem. See GLSL, Diagnostics tab"), theme.accentDanger);
                 } else {
-                    ui.showToast(prefix + report.summary(), theme.accentWarning);
+                    ui.showToast(prefix + AmbianticaI18n.tr("gui.ambiantica.toast.iris_missing", "Written to shaderpacks/%s (Iris is not installed)", "Ambiantica-Live"), theme.accentWarning);
                 }
                 ProjectManager.getInstance().saveAutosave();
             } catch (IOException e) {
-                ui.showToast("Failed to write shaderpack: " + e.getMessage(), theme.accentDanger);
+                ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.write_failed", "Could not write the shaderpack: %s", e.getMessage()), theme.accentDanger);
             }
         } else {
-            String err = result.getErrors().isEmpty() ? "Unknown error" : result.getErrors().get(0);
-            ui.showToast("Compilation Error: " + err, theme.accentDanger);
+            String err = result.getErrors().isEmpty() ? AmbianticaI18n.tr("gui.ambiantica.toast.unknown_error", "unknown error") : result.getErrors().get(0);
+            ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.compile_failed", "Compilation error: %s", err), theme.accentDanger);
         }
     }
 
@@ -1163,7 +1202,7 @@ public class NodeEditorScreen extends Screen {
                 ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.exported", "Exported to .minecraft/shaderpacks/%s.zip", cleanName),
                         theme.accentSuccess);
             } catch (IOException e) {
-                ui.showToast("Export failed: " + e.getMessage(), theme.accentDanger);
+                ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.export_failed", "Export failed: %s", e.getMessage()), theme.accentDanger);
             }
         } else {
             ui.showToast("Cannot export invalid shader!", theme.accentDanger);

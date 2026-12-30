@@ -1,6 +1,8 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
+import com.ambiantica.core.compiler.ShaderFeature;
 import com.ambiantica.core.graph.Node;
 import com.ambiantica.core.graph.NodeCategory;
 import com.ambiantica.core.graph.PinType;
@@ -25,47 +27,41 @@ public class SsaoNode extends Node {
 
     @Override
     public void compile(CompilerContext ctx) {
+        ctx.requireFeature(ShaderFeature.GBUFFERS_TERRAIN);
         ctx.requireFunction(NodeGlslUtil.reconstructViewPosFn("ssaoViewPos"));
-        ctx.requireFunction(NodeGlslUtil.edgeAwareViewNormalFn("ssaoViewNormal"));
+        ctx.requireFunction(NodeGlslUtil.gbufferWorldNormalFn("ssaoWorldNormal"));
 
+        // Same spiral for every pixel and a continuous occlusion term: no per-pixel random rotation, hence no grain
+        // and no pattern sliding over the world when the camera moves.
         ctx.requireFunction("""
                 float evalSceneSSAO(vec2 coord, float depth, float radiusM, float bias) {
-                    if (depth >= 0.999995) return 1.0;
+                    // First-person hand depth is squeezed: it must neither receive nor cast world occlusion
+                    if (depth >= 0.999995 || depth < 0.563) return 1.0;
                     vec3 pos = ssaoViewPos(coord, depth);
                     float dist = length(pos);
                     if (dist > 95.0) return 1.0;
 
-                    vec3 norm = ssaoViewNormal(coord, depth);
-                    float seed = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-                    vec3 randVec = normalize(vec3(cos(seed * 6.28318), sin(seed * 6.28318), 0.35));
-                    vec3 tRaw = randVec - norm * dot(randVec, norm);
-                    if (dot(tRaw, tRaw) <= 1e-6) {
-                        tRaw = abs(norm.y) < 0.9 ? cross(norm, vec3(0.0, 1.0, 0.0)) : cross(norm, vec3(1.0, 0.0, 0.0));
-                    }
-                    vec3 tangent = normalize(tRaw);
-                    vec3 bitangent = cross(norm, tangent);
+                    vec3 norm = normalize(mat3(gbufferModelView) * ssaoWorldNormal(coord));
+                    float effRadius = clamp(radiusM, 0.15, 6.0);
+                    float rUv = min(0.5 * abs(gbufferProjection[1][1]) * effRadius / max(-pos.z, 0.1), 0.30);
+                    vec2 aspectFix = vec2(1.0 / max(aspectRatio, 0.5), 1.0);
+                    float lift = max(bias, 0.0) + dist * 0.002;
 
                     float occ = 0.0;
-                    float effRadius = clamp(radiusM, 0.15, 6.0);
-                    for (int i = 0; i < 10; i++) {
-                        float fi = (float(i) + 0.5) / 10.0;
-                        float ang = float(i) * 2.3999632 + seed * 6.28318;
-                        vec3 hemi = normalize(tangent * (cos(ang) * 0.75) + bitangent * (sin(ang) * 0.75) + norm * (0.25 + 0.75 * fi));
-                        vec3 sPos = pos + hemi * (effRadius * mix(0.25, 1.0, fi));
-
-                        vec4 proj = gbufferProjection * vec4(sPos, 1.0);
-                        if (abs(proj.w) < 0.0001) continue;
-                        vec2 sUV = (proj.xy / proj.w) * 0.5 + 0.5;
+                    for (int i = 0; i < 24; i++) {
+                        float r = rUv * (float(i) + 0.5) / 24.0;
+                        float ang = float(i) * 2.3999632;
+                        vec2 sUV = coord + vec2(cos(ang), sin(ang)) * r * aspectFix;
                         if (sUV.x <= 0.002 || sUV.x >= 0.998 || sUV.y <= 0.002 || sUV.y >= 0.998) continue;
-
                         float sDepth = texture2D(depthtex0, sUV).r;
-                        if (sDepth < 0.999995) {
-                            vec3 occPos = ssaoViewPos(sUV, sDepth);
-                            float rangeCheck = smoothstep(0.0, 1.0, effRadius / max(abs(pos.z - occPos.z), 0.001));
-                            occ += step(sPos.z + bias, occPos.z) * rangeCheck;
-                        }
+                        if (sDepth >= 0.999995 || sDepth < 0.563) continue;
+
+                        vec3 v = ssaoViewPos(sUV, sDepth) - pos;
+                        float d2 = dot(v, v);
+                        float falloff = max(1.0 - d2 / (effRadius * effRadius), 0.0);
+                        occ += max((dot(v, norm) - lift) / sqrt(d2 + 0.0001) - 0.10, 0.0) * falloff;
                     }
-                    float ao = clamp(1.0 - (occ / 10.0), 0.0, 1.0);
+                    float ao = clamp(1.0 - occ * (2.4 / 24.0), 0.0, 1.0);
                     return mix(ao, 1.0, smoothstep(75.0, 95.0, dist));
                 }
                 """);

@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.fabric.gui;
 
 import com.ambiantica.core.ProjectManager;
@@ -251,6 +255,12 @@ final class StudioUiContext {
     boolean isSettingsModalOpen = false;
     boolean isDebugModalOpen = false;
     String selectedGlslTab = "Diagnostics";
+    int glslTabOffset = 0;
+    /** Deletion waiting for its confirmation: PENDING_BUGS, or PENDING_PROJECT + name. */
+    String pendingDelete = null;
+    static final String PENDING_BUGS = "bugs";
+    static final String PENDING_PROJECT = "project:";
+    String glslTabShown = null;
     double glslModalScrollY = 0.0, maxGlslModalScroll = 0.0;
     double projectModalScrollY = 0.0, maxProjectModalScroll = 0.0;
     double settingsModalScrollY = 0.0, maxSettingsModalScroll = 0.0;
@@ -273,6 +283,10 @@ final class StudioUiContext {
     // Reusable buffers/caches to eliminate render() heap churn
     final Map<String, CachedDocLayout> docLayoutCache = new HashMap<>();
     final Map<NodeCategory, List<Node>> filteredLibraryCache = new EnumMap<>(NodeCategory.class);
+    int presetAnchorX = 140;
+    Text toolbarTip = null;
+    int toolbarTipX = 0;
+    private static final Map<String, Text> FIT_CACHE = new HashMap<>();
     int lastZoomReadoutPercent = -1;
     Text cachedZoomText = Text.empty();
     String lastGlslTabKey = null;
@@ -554,7 +568,7 @@ final class StudioUiContext {
             for (String w : words) {
                 if (w.isEmpty()) continue;
                 String candidate = current.isEmpty() ? w : (current + " " + w);
-                if (tr.getWidth(Text.literal(candidate).setStyle(UITheme.STUDIO_STYLE)) <= maxW) {
+                if (tr.getWidth(Text.literal(candidate).setStyle(UITheme.studioStyle())) <= maxW) {
                     current.setLength(0);
                     current.append(candidate);
                 } else {
@@ -562,13 +576,13 @@ final class StudioUiContext {
                         lines.add(AmbianticaI18n.studioLiteral(current.toString()));
                         current.setLength(0);
                     }
-                    if (tr.getWidth(Text.literal(w).setStyle(UITheme.STUDIO_STYLE)) <= maxW) {
+                    if (tr.getWidth(Text.literal(w).setStyle(UITheme.studioStyle())) <= maxW) {
                         current.append(w);
                     } else {
                         StringBuilder chunk = new StringBuilder();
                         for (int i = 0; i < w.length(); i++) {
                             char c = w.charAt(i);
-                            if (tr.getWidth(Text.literal(chunk.toString() + c).setStyle(UITheme.STUDIO_STYLE)) > maxW && !chunk.isEmpty()) {
+                            if (tr.getWidth(Text.literal(chunk.toString() + c).setStyle(UITheme.studioStyle())) > maxW && !chunk.isEmpty()) {
                                 lines.add(AmbianticaI18n.studioLiteral(chunk.toString()));
                                 chunk.setLength(0);
                             }
@@ -601,24 +615,21 @@ final class StudioUiContext {
                                      int mouseX, int mouseY, boolean interactive, UITheme.StudioTheme theme) {
         boolean hov = interactive && mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY < y + h;
         int cr = UITheme.controlCornerRadius();
-        int effFill = UITheme.effectiveAccentHighlight(theme);
-        int fill = DrawUtils.blendArgb(fillColor, UITheme.effectiveAccentPrimary(theme), 0.35f);
-        DrawUtils.fillRoundedRect(ctx, x, y, w, h, cr, hov ? theme.buttonHover : theme.sliderTrack);
+        int fill = DrawUtils.blendArgb(theme.sliderTrack, fillColor, hov ? 0.82f : 0.68f);
+        DrawUtils.fillRoundedRect(ctx, x, y, w, h, cr, hov ? theme.buttonBg : theme.sliderTrack);
 
         float span = Math.max(0.0001f, max - min);
         float ratio = Math.max(0.0f, Math.min(1.0f, (curVal - min) / span));
-        int fillW = Math.round((w - 2) * ratio);
-        if (fillW >= 3) {
-            DrawUtils.fillRoundedRect(ctx, x + 1, y + 1, fillW, h - 2, Math.max(1, cr - 1),
-                    hov ? DrawUtils.blendArgb(fill, 0xFFFFFFFF, 0.14f) : fill);
+        int fillW = Math.round(w * ratio);
+        if (fillW >= 2) {
+            DrawUtils.fillRoundedRect(ctx, x, y, fillW, h, cr, fill);
         }
-        DrawUtils.strokeRoundedRect(ctx, x, y, w, h, cr, 1.0f,
-                editing || hov ? effFill : theme.borderColor);
 
         if (editing) {
             boolean blink = ((System.currentTimeMillis() / 450L) % 2L) == 0L;
             String shown = numericBuffer + (blink ? "|" : "");
-            DrawUtils.fillRoundedRect(ctx, x + 2, y + 2, w - 4, h - 4, Math.max(1, cr - 1), theme.fieldBg);
+            DrawUtils.fillRoundedRect(ctx, x, y, w, h, cr, theme.fieldBg);
+            DrawUtils.strokeRoundedRect(ctx, x, y, w, h, cr, 1.0f, UITheme.effectiveAccentHighlight(theme));
             String trim = tr.trimToWidth(shown, w - 10);
             ctx.drawText(tr, AmbianticaI18n.cachedLiteral(trim), x + 6, y + (h - 8) / 2, theme.textBright, false);
             return;
@@ -635,49 +646,98 @@ final class StudioUiContext {
         int valW = tr.getWidth(valTxt);
         if (label != null && !label.isEmpty()) {
             int maxLblW = Math.max(12, w - leftPad - rightPad - valW - 8);
-            String trimmed = tr.trimToWidth(label, maxLblW);
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(trimmed), x + leftPad, y + (h - 8) / 2, theme.textBright, false);
+            ctx.drawText(tr, fit(tr, label, maxLblW), x + leftPad, y + (h - 8) / 2, theme.textBright, false);
         }
         ctx.drawText(tr, valTxt, x + w - rightPad - valW, y + (h - 8) / 2, theme.textBright, false);
     }
 
-    static void drawFlatButton(DrawContext ctx, TextRenderer tr, int x, int y, int bw, int bh,
-                               Text label, DrawUtils.Icon icon, int baseBg, int borderCol, int textCol,
-                               int mouseX, int mouseY, boolean interactive) {
-        drawFlatButton(ctx, tr, x, y, bw, bh, label, icon, baseBg, borderCol, textCol, mouseX, mouseY, interactive, null, null);
+    /** Drops every text cached with the previous font rasterization. */
+    void clearTextCaches() {
+        AmbianticaI18n.clearTextCaches();
+        FIT_CACHE.clear();
+        docLayoutCache.clear();
+        lastZoomReadoutPercent = -1;
+        lastGlslTabKey = null;
     }
 
-    static void drawFlatButton(DrawContext ctx, TextRenderer tr, int x, int y, int bw, int bh,
-                               Text label, DrawUtils.Icon icon, int baseBg, int borderCol, int textCol,
-                               int mouseX, int mouseY, boolean interactive, UiAnimator anim, String hoverKey) {
+    /** Shortens a label with an ellipsis, measured in the studio font rather than the vanilla one. */
+    static Text fit(TextRenderer tr, String raw, int maxW) {
+        Text full = AmbianticaI18n.cachedLiteral(raw);
+        if (raw == null || raw.isEmpty() || tr.getWidth(full) <= maxW) return full;
+        if (FIT_CACHE.size() > 512) FIT_CACHE.clear();
+        return FIT_CACHE.computeIfAbsent(maxW + "|" + raw, k -> DrawUtils.fitStyled(tr, raw, maxW, UITheme.studioStyle()));
+    }
+
+    static Text fit(TextRenderer tr, Text text, int maxW) {
+        return tr.getWidth(text) <= maxW ? text : fit(tr, text.getString(), maxW);
+    }
+
+    static void drawScrollThumb(DrawContext ctx, int x, int trackY, int trackH, int viewH, int contentH,
+                                double scroll, double maxScroll) {
+        if (maxScroll <= 0.0 || contentH <= 0) return;
+        int thumbH = Math.max(18, (int) (trackH * (viewH / (double) contentH)));
+        int thumbY = trackY + (int) ((scroll / maxScroll) * (trackH - thumbH));
+        ctx.fill(x, thumbY, x + 2, thumbY + thumbH, DrawUtils.withAlpha(UITheme.current().textMuted, 0x70));
+    }
+
+    /** Floating surface shared by menus, tooltips and dialogs: opaque, hairline border, soft neutral shadow. */
+    static void drawSurface(DrawContext ctx, int x, int y, int w, int h, UITheme.StudioTheme theme) {
+        int r = UITheme.panelCornerRadius();
+        DrawUtils.fillShadow(ctx, x, y, w, h, r, 3);
+        DrawUtils.fillRoundedRect(ctx, x, y, w, h, r, 0xFF000000 | theme.panelBg);
+        DrawUtils.strokeRoundedRect(ctx, x, y, w, h, r, 1.0f, theme.borderColor);
+    }
+
+    enum ButtonStyle {
+        /** No surface until hovered or active. */
+        GHOST,
+        NORMAL,
+        /** The single main action of a view. */
+        PRIMARY,
+        /** Confirms a deletion that cannot be undone. */
+        DANGER
+    }
+
+    static void drawButton(DrawContext ctx, TextRenderer tr, int x, int y, int bw, int bh,
+                           Text label, DrawUtils.Icon icon, ButtonStyle style, boolean active,
+                           int mouseX, int mouseY, boolean interactive, UiAnimator anim, String hoverKey) {
         UITheme.StudioTheme theme = UITheme.current();
-        boolean hov = interactive && mouseX >= x && mouseX <= x + bw && mouseY >= y && mouseY <= y + bh;
-        float hovWeight = (anim != null && hoverKey != null) ? anim.hover(hoverKey, hov) : (hov ? 1.0f : 0.0f);
-        int fill = DrawUtils.blendArgb(baseBg, theme.buttonHover, 0.72f * hovWeight);
-        int stroke = DrawUtils.blendArgb(borderCol, UITheme.effectiveAccentHighlight(theme), 0.75f * hovWeight);
-        int cr = UITheme.controlCornerRadius();
+        boolean hov = interactive && mouseX >= x && mouseX < x + bw && mouseY >= y && mouseY < y + bh;
+        float weight = (anim != null && hoverKey != null) ? anim.hover(hoverKey, hov) : (hov ? 1.0f : 0.0f);
 
-        DrawUtils.fillRoundedRect(ctx, x, y, bw, bh, cr, fill);
-        DrawUtils.strokeRoundedRect(ctx, x, y, bw, bh, cr, 1.0f, stroke);
+        int fill;
+        int col;
+        if (style == ButtonStyle.PRIMARY) {
+            int accent = UITheme.effectiveAccentPrimary(theme);
+            fill = DrawUtils.blendArgb(accent, 0xFF000000, 0.14f * weight);
+            col = 0xFFFFFFFF;
+        } else if (style == ButtonStyle.DANGER) {
+            fill = DrawUtils.blendArgb(DrawUtils.blendArgb(theme.accentDanger, 0xFF000000, 0.35f), 0xFF000000, 0.14f * weight);
+            col = 0xFFFFFFFF;
+        } else {
+            int rest = style == ButtonStyle.GHOST && !active ? DrawUtils.withAlpha(theme.buttonBg, 0) : theme.buttonBg;
+            fill = DrawUtils.blendArgb(rest, active ? theme.buttonHover : (style == ButtonStyle.GHOST ? theme.buttonBg : theme.buttonHover), weight);
+            boolean quietIcon = style == ButtonStyle.GHOST && label == null;
+            col = active ? theme.textBright : DrawUtils.blendArgb(quietIcon ? theme.textMuted : theme.textPrimary, theme.textBright, weight);
+        }
+        if ((fill >>> 24) != 0) {
+            DrawUtils.fillRoundedRect(ctx, x, y, bw, bh, UITheme.controlCornerRadius(), fill);
+        }
 
-        int col = hovWeight > 0.3f ? DrawUtils.blendArgb(textCol, theme.textBright, hovWeight) : textCol;
         boolean hasText = label != null && !label.getString().isEmpty();
-        if (icon != null && !hasText) {
-            DrawUtils.drawIcon(ctx, icon, x + (bw - 10.0f) * 0.5f, y + (bh - 10.0f) * 0.5f, 10.0f, col);
+        if (!hasText) {
+            if (icon != null) {
+                DrawUtils.drawIcon(ctx, icon, x + (bw - 10.0f) * 0.5f, y + (bh - 10.0f) * 0.5f, 10.0f, col);
+            }
             return;
         }
-        if (hasText) {
-            int iconRes = icon != null ? 13 : 0;
-            String raw = label.getString();
-            int maxW = Math.max(8, bw - 8 - iconRes);
-            Text txt = tr.getWidth(label) <= maxW ? label : AmbianticaI18n.cachedLiteral(tr.trimToWidth(raw, maxW));
-            int tw = tr.getWidth(txt);
-            int startX = x + Math.max(4, (bw - tw - iconRes) / 2);
-            if (icon != null) {
-                DrawUtils.drawIcon(ctx, icon, startX, y + (bh - 10.0f) * 0.5f, 10.0f, col);
-                startX += 13;
-            }
-            ctx.drawText(tr, txt, startX, y + (bh - 8) / 2, col, false);
+        int iconRes = icon != null ? 14 : 0;
+        Text txt = fit(tr, label, Math.max(8, bw - 8 - iconRes));
+        int startX = x + Math.max(4, (bw - tr.getWidth(txt) - iconRes) / 2);
+        if (icon != null) {
+            DrawUtils.drawIcon(ctx, icon, startX, y + (bh - 10.0f) * 0.5f, 10.0f, col);
+            startX += iconRes;
         }
+        ctx.drawText(tr, txt, startX, y + (bh - 8) / 2, col, false);
     }
 }

@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
@@ -6,7 +7,7 @@ import com.ambiantica.core.graph.NodeCategory;
 import com.ambiantica.core.graph.PinType;
 
 /**
- * Floating 3D depth-occluded ambient particles (fireflies at night, Nether embers, or falling snow motes).
+ * Floating world-anchored, depth-occluded ambient particles (fireflies at night, Nether embers, or falling snow motes).
  */
 public class AmbientParticlesNode extends Node {
 
@@ -72,17 +73,17 @@ public class AmbientParticlesNode extends Node {
         ctx.requireUniform("uniform int biome_category;");
         ctx.requireUniform("uniform int biome_precipitation;");
         ctx.requireUniform("uniform bool hasSkylight;");
-        ctx.requireFunction(NodeGlslUtil.linearizeDepthFn("partLinDepth"));
+        ctx.requireFunction(NodeGlslUtil.reconstructViewPosFn("partViewPos"));
 
         ctx.requireFunction("""
-                vec3 partHash32(vec2 p) {
-                    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-                    p3 += dot(p3, p3.yxz + 33.33);
-                    return fract((p3.xxy + p3.yzz) * p3.zyx);
+                vec3 partHash33(vec3 p) {
+                    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+                    p += dot(p, p.yxz + 33.33);
+                    return fract((p.xxy + p.yxx) * p.zyx);
                 }
                 vec3 evalAmbientParticles(vec2 coord, float depth, int mode, vec3 customTint,
                                           float dens, float sz, float spd, float maxD, out float outMask) {
-                    if (dens <= 0.005) {
+                    if (dens <= 0.005 || depth < 0.563) {
                         outMask = 0.0;
                         return vec3(0.0);
                     }
@@ -109,30 +110,49 @@ public class AmbientParticlesNode extends Node {
                         outMask = 0.0;
                         return vec3(0.0);
                     }
-                    float sceneDist = (depth < 0.999995) ? partLinDepth(depth) : max(maxD * 2.0, 64.0);
+                    // Particles live in a 3-block world grid walked along the view ray (3D DDA): screen-space cells
+                    // followed the camera, world cells have true parallax and occlusion.
+                    vec3 vp = partViewPos(coord, min(depth, 0.99));
+                    vec3 rd = normalize(mat3(gbufferModelViewInverse) * vp);
+                    float sceneDist = (depth < 0.999995) ? length(partViewPos(coord, depth)) : 1.0e5;
                     float t = frameTimeCounter * spd;
+                    float flow = (activeType == 2) ? (t * 0.9) : ((activeType == 3) ? (-t * 0.75) : 0.0);
+                    const float CELL = 3.0;
+                    vec3 ro = (cameraPosition + vec3(0.0, flow, 0.0)) / CELL;
+                    vec3 safeRd = vec3(abs(rd.x) < 1e-5 ? 1e-5 : rd.x, abs(rd.y) < 1e-5 ? 1e-5 : rd.y, abs(rd.z) < 1e-5 ? 1e-5 : rd.z);
+                    vec3 cell = floor(ro);
+                    vec3 stepDir = sign(safeRd);
+                    vec3 tDelta = abs(1.0 / safeRd);
+                    vec3 tNext = (cell + max(stepDir, 0.0) - ro) / safeRd;
+                    float limit = min(sceneDist, maxD) / CELL;
+                    float prob = clamp(0.16 * dens, 0.01, 0.75);
                     float acc = 0.0;
-                    for (int layer = 0; layer < 3; layer++) {
-                        float layerDist = mix(4.5, maxD * 0.85, float(layer) * 0.5);
-                        if (sceneDist <= layerDist) continue;
-                        float scale = (11.0 + float(layer) * 7.0);
-                        vec2 drift = (activeType == 2)
-                                ? vec2(sin(t * 0.7 + float(layer)) * 0.45, t * (0.9 + float(layer) * 0.25))
-                                : ((activeType == 3)
-                                    ? vec2(sin(t * 0.9 + float(layer)) * 0.35, -t * (0.75 + float(layer) * 0.2))
-                                    : vec2(sin(t * 0.5 + float(layer) * 2.1) * 0.35, cos(t * 0.4 + float(layer)) * 0.25));
-                        vec2 st = (coord * vec2(aspectRatio, 1.0)) * scale + cameraPosition.xz * (0.35 / (1.0 + float(layer))) + drift;
-                        vec2 cell = floor(st);
-                        vec2 f = fract(st) - 0.5;
-                        vec3 h = partHash32(cell + float(layer) * 41.0);
-                        if (h.z < clamp(0.16 * dens, 0.01, 0.75)) {
-                            vec2 off = (h.xy - 0.5) * 0.55 + vec2(sin(t * 1.8 + h.x * 6.28), cos(t * 1.4 + h.y * 6.28)) * 0.14;
-                            float d = length(f - off);
-                            float rad = clamp(0.11 * sz / (1.0 + float(layer) * 0.35), 0.02, 0.35);
-                            float glow = smoothstep(rad, 0.0, d);
-                            float blink = (activeType == 1) ? pow(0.5 + 0.5 * sin(t * 2.6 + h.z * 25.0), 2.0) : 1.0;
-                            acc += glow * glow * blink;
+                    float tEnter = 0.0;
+                    for (int i = 0; i < 48; i++) {
+                        if (tEnter > limit) break;
+                        vec3 h = partHash33(cell);
+                        if (h.z < prob) {
+                            float phase = h.z / prob;
+                            vec3 wobble = vec3(sin(t * 0.8 + h.x * 6.28), sin(t * 1.1 + phase * 6.28), cos(t * 0.7 + h.y * 6.28)) * 0.08;
+                            vec3 rel = cell + 0.5 + (vec3(h.xy, phase) - 0.5) * 0.44 + wobble - ro;
+                            float along = dot(rel, rd);
+                            if (along > 0.0 && along < limit) {
+                                float meters = along * CELL;
+                                // Never thinner than a few pixels, otherwise distant particles flicker
+                                float rad = clamp(max(0.12 * sz, meters * 0.009) / CELL, 0.004, 0.19);
+                                float glow = smoothstep(rad, 0.0, length(rel - rd * along));
+                                float blink = (activeType == 1) ? pow(0.5 + 0.5 * sin(t * 2.6 + phase * 25.0), 2.0) : 1.0;
+                                float fade = smoothstep(0.4, 1.5, meters) * (1.0 - smoothstep(maxD * 0.7, maxD, meters));
+                                acc += glow * glow * blink * fade;
+                            }
                         }
+                        vec3 pick = step(tNext, min(tNext.yzx, tNext.zxy));
+                        if (pick.x > 0.5) pick = vec3(1.0, 0.0, 0.0);
+                        else if (pick.y > 0.5) pick = vec3(0.0, 1.0, 0.0);
+                        else pick = vec3(0.0, 0.0, 1.0);
+                        tEnter = dot(tNext, pick);
+                        cell += pick * stepDir;
+                        tNext += pick * tDelta;
                     }
                     outMask = clamp(acc * envGain, 0.0, 1.0);
                     return tint * outMask * ((activeType == 2) ? 0.55 : 0.95);

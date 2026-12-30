@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui;
 
 import com.ambiantica.core.graph.GraphSerializer;
@@ -5,6 +9,7 @@ import com.ambiantica.core.graph.Node;
 import com.ambiantica.core.graph.Pin;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 
 import java.util.ArrayList;
@@ -29,6 +34,7 @@ public final class NodeWidget {
     }
 
     private final Node node;
+    private Style canvasStyle = UITheme.studioStyle();
     private final List<SocketWidget> inputSockets = new ArrayList<>();
     private final List<SocketWidget> outputSockets = new ArrayList<>();
 
@@ -71,12 +77,6 @@ public final class NodeWidget {
     private long lastHoverNanos = 0L;
 
     // Static reusable text constants
-    private static final Text TEXT_OPT = Text.literal("OPT").setStyle(UITheme.STUDIO_STYLE);
-    private static final Text TEXT_MUTED = Text.literal("MUTED").setStyle(UITheme.STUDIO_STYLE);
-    private static final Text TEXT_PREVIEW = Text.literal("PREVIEW").setStyle(UITheme.STUDIO_STYLE);
-    private static final Text TEXT_R = Text.literal("R").setStyle(UITheme.STUDIO_STYLE);
-    private static final Text TEXT_G = Text.literal("G").setStyle(UITheme.STUDIO_STYLE);
-    private static final Text TEXT_B = Text.literal("B").setStyle(UITheme.STUDIO_STYLE);
 
     public NodeWidget(Node node) {
         this.node = node;
@@ -156,9 +156,14 @@ public final class NodeWidget {
         boolean isMuted = node.isMuted();
         boolean showHeaderDetails = zoom >= 0.30f && cardW >= 40;
         boolean showInline = zoom >= 0.35f;
-        boolean useShadow = zoom >= 0.72f;
         float titleScale = Math.max(0.56f, zoom);
         float smallScale = Math.max(0.50f, zoom);
+        Style style = UITheme.canvasStyle(smallScale);
+        if (style != canvasStyle) {
+            canvasStyle = style;
+            invalidateTextCache();
+            java.util.Arrays.fill(rgbTexts, null);
+        }
 
         if (zoom >= 0.45f) {
             DrawUtils.fillShadow(ctx, cardX, cardY, cardW, cardH, cornerR, 3);
@@ -182,9 +187,8 @@ public final class NodeWidget {
         int effAccentHigh = UITheme.effectiveAccentHighlight(theme);
         int effSelectedBorder = UITheme.effectiveSelectedBorder(theme);
         if (isIsolated) {
-            float pulse = speedScale <= 0.001f ? 0.5f : (0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() * 0.006));
-            borderColor = DrawUtils.blendArgb(0xFF0EA5E9, 0xFF67E8F9, pulse);
-            borderThickness = 1.6f + 0.35f * pulse;
+            borderColor = effAccentHigh;
+            borderThickness = 1.6f;
         } else if (isPrimarySelected) {
             borderColor = effSelectedBorder;
             borderThickness = 1.6f;
@@ -211,18 +215,14 @@ public final class NodeWidget {
             // Optional right pill badge in header
             int rightReserveScreen = 6;
             Text tagText = null;
-            int tagBg = 0x88000000;
+            int tagBg = 0x99000000;
             int tagCol = theme.textPrimary;
             if (isMuted) {
-                tagText = AmbianticaI18n.text("gui.ambiantica.badge.muted", "MUTED");
-                if (tagText == null) tagText = TEXT_MUTED;
-                tagBg = 0xCC8A2626;
-                tagCol = 0xFFFFFFFF;
+                tagText = AmbianticaI18n.text("gui.ambiantica.badge.muted", "Muted");
+                tagCol = theme.accentDanger;
             } else if ("true".equalsIgnoreCase(node.getProperty("exposed", "false"))) {
-                tagText = AmbianticaI18n.text("gui.ambiantica.badge.option", "OPT");
-                if (tagText == null) tagText = TEXT_OPT;
-                tagBg = 0xCC1E593F;
-                tagCol = 0xFF9DF0BE;
+                tagText = AmbianticaI18n.text("gui.ambiantica.badge.option", "Option");
+                tagCol = theme.accentSuccess;
             }
 
             if (tagText != null && cardW >= 88 && headerH >= 11 && !node.isCollapsed()) {
@@ -243,16 +243,14 @@ public final class NodeWidget {
             Text titleTxt = getCachedTitle(tr, availTitleLogicalW);
             int titleY = cardY + Math.max(1, Math.round((headerH - 8.0f * titleScale) * 0.5f));
             DrawUtils.drawScaledText(ctx, tr, titleTxt, cardX + leftTitleOffset, titleY, titleScale,
-                    isMuted ? theme.textMuted : theme.textBright, useShadow);
+                    isMuted ? theme.textMuted : theme.textBright, false);
         }
 
         if (isIsolated && zoom >= 0.25f) {
-            Text pText = AmbianticaI18n.text("gui.ambiantica.badge.preview", "PREVIEW");
-            if (pText == null) pText = TEXT_PREVIEW;
+            Text pText = AmbianticaI18n.text("gui.ambiantica.badge.preview", "Preview");
             int pw = Math.round(tr.getWidth(pText) * smallScale) + 18;
             int ph = Math.round(8 * smallScale) + 5;
-            DrawUtils.fillRoundedRect(ctx, cardX, cardY - ph - 3, pw, ph, 3, 0xEE0E7490);
-            DrawUtils.strokeRoundedRect(ctx, cardX, cardY - ph - 3, pw, ph, 3, 1.0f, 0xFF22D3EE);
+            DrawUtils.fillRoundedRect(ctx, cardX, cardY - ph - 3, pw, ph, 3, effAccentPrim);
             DrawUtils.drawIcon(ctx, DrawUtils.Icon.EYE, cardX + 3.0f, cardY - ph - 1.5f, ph - 3.0f, 0xFFFFFFFF);
             DrawUtils.drawScaledText(ctx, tr, pText, cardX + Math.round(ph + 2), cardY - ph - 1, smallScale, 0xFFFFFFFF, false);
         }
@@ -353,7 +351,7 @@ public final class NodeWidget {
                 DrawUtils.strokeRoundedRect(ctx, ctrlX, rowY, ctrlW, rowH, 2, 1.0f,
                         draggingInlineSliderIndex == c ? UITheme.effectiveAccentHighlight(theme) : theme.borderColor);
                 if (rowH >= 7 && ctrlW >= 36) {
-                    Text chLbl = c == 0 ? TEXT_R : (c == 1 ? TEXT_G : TEXT_B);
+                    Text chLbl = AmbianticaI18n.cachedLiteral(c == 0 ? "R" : (c == 1 ? "G" : "B"));
                     Text chVal = getCachedRgbVal(c, v);
                     int ty = rowY + Math.max(1, (rowH - Math.round(8 * rowScale)) / 2);
                     DrawUtils.drawScaledText(ctx, tr, chLbl, ctrlX + 4, ty, rowScale, theme.textBright, false);
@@ -577,7 +575,7 @@ public final class NodeWidget {
         if (cachedTitleText == null || !Objects.equals(raw, lastTitleRaw) || lastTitleAvailW != availW) {
             lastTitleRaw = raw;
             lastTitleAvailW = availW;
-            cachedTitleText = Text.literal(tr.trimToWidth(raw, availW)).setStyle(UITheme.STUDIO_STYLE);
+            cachedTitleText = DrawUtils.fitStyled(tr, raw, availW, canvasStyle);
         }
         return cachedTitleText;
     }
@@ -586,7 +584,7 @@ public final class NodeWidget {
         if (cachedInlineValueText == null || !Objects.equals(raw, lastInlineValueRaw) || lastInlineAvailW != availW) {
             lastInlineValueRaw = raw;
             lastInlineAvailW = availW;
-            cachedInlineValueText = Text.literal(tr.trimToWidth(raw, availW)).setStyle(UITheme.STUDIO_STYLE);
+            cachedInlineValueText = DrawUtils.fitStyled(tr, raw, availW, canvasStyle);
         }
         return cachedInlineValueText;
     }
@@ -594,7 +592,7 @@ public final class NodeWidget {
     private Text getCachedRgbVal(int channel, float val) {
         if (rgbTexts[channel] == null || Math.abs(rgbCachedVals[channel] - val) > 0.004f) {
             rgbCachedVals[channel] = val;
-            rgbTexts[channel] = Text.literal(String.format(Locale.US, "%.2f", val)).setStyle(UITheme.STUDIO_STYLE);
+            rgbTexts[channel] = Text.literal(String.format(Locale.US, "%.2f", val)).setStyle(canvasStyle);
         }
         return rgbTexts[channel];
     }

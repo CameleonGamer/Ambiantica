@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.fabric.gui;
 
 import com.ambiantica.core.ProjectManager;
@@ -39,8 +43,6 @@ final class StudioModalsView {
     void renderQuickAddPopup(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int screenW, int screenH) {
         ui.modalClicks.reset();
         UITheme.StudioTheme theme = UITheme.current();
-        int effPrimary = UITheme.effectiveAccentPrimary(theme);
-        int effHighlight = UITheme.effectiveAccentHighlight(theme);
         float openAnim = UiAnimator.easeOutCubic(ui.quickAddAnimProgress);
         int popW = 248;
         int popH = 264;
@@ -50,17 +52,11 @@ final class StudioModalsView {
                 : Math.max(8, (screenW - popW) / 2);
         int py = Math.max(ui.topBarHeight + 8, Math.min(screenH - popH - 8, ui.quickAddScreenY))
                 + Math.round((1.0f - openAnim) * -6.0f);
-        int pr = UITheme.panelCornerRadius() + 2;
 
-        DrawUtils.fillShadow(ctx, px, py, popW, popH, pr, 5);
-        DrawUtils.fillRoundedRect(ctx, px, py, popW, popH, pr, UITheme.effectivePanelBg(theme));
-        DrawUtils.fillRoundedTopRect(ctx, px, py, popW, 24, pr, theme.panelHeaderBg);
-        ctx.fill(px + 1, py + 23, px + popW - 1, py + 24, theme.borderColor);
-        DrawUtils.strokeRoundedRect(ctx, px, py, popW, popH, pr, 1.0f, effPrimary);
-
-        DrawUtils.drawIcon(ctx, DrawUtils.Icon.PLUS, px + 8.0f, py + 7.5f, 9.0f, effHighlight);
-        ctx.drawText(tr, AmbianticaI18n.text("gui.ambiantica.quick_add", "ADD NODE (Shift+A / Right Click)"),
-                px + 21, py + 8, theme.textBright, false);
+        StudioUiContext.drawSurface(ctx, px, py, popW, popH, theme);
+        ctx.drawText(tr, AmbianticaI18n.text("gui.ambiantica.quick_add", "Add node"), px + 10, py + 9, theme.textBright, false);
+        Text shortcut = AmbianticaI18n.text("gui.ambiantica.key.add.combo", "Shift+A");
+        ctx.drawText(tr, shortcut, px + popW - 10 - tr.getWidth(shortcut), py + 9, theme.textMuted, false);
 
         ui.quickAddSearchField.setX(px + 8);
         ui.quickAddSearchField.setY(py + 28);
@@ -86,13 +82,13 @@ final class StudioModalsView {
                     ui.quickAddMatches.add(n);
                 }
             }
-            totalContentH += ui.quickAddMatches.size() * 21;
+            totalContentH += ui.quickAddMatches.size() * 20;
         } else {
             for (NodeCategory cat : NodeCategory.values()) {
                 List<Node> list = reg.getTemplatesByCategory(cat);
                 if (list.isEmpty()) continue;
                 boolean expanded = !ui.menuCollapsedCategories.contains(cat);
-                totalContentH += 21 + (expanded ? list.size() * 20 : 0);
+                totalContentH += 22 + (expanded ? list.size() * 20 + 4 : 0);
             }
         }
 
@@ -100,7 +96,7 @@ final class StudioModalsView {
         ui.quickAddScrollY = Math.max(0.0, Math.min(ui.maxQuickAddScroll, ui.quickAddScrollY));
 
         boolean allowHover = !ui.isProjectModalOpen && !ui.isExportModalOpen && !ui.isGlslModalOpen && !ui.isSettingsModalOpen;
-        ctx.enableScissor(px + 4, viewTop, px + popW - 4, viewBottom);
+        DrawUtils.pushClip(ctx, px + 4, viewTop, px + popW - 4, viewBottom);
         int curY = viewTop + 2 - (int) ui.quickAddScrollY;
 
         if (filtering) {
@@ -112,15 +108,14 @@ final class StudioModalsView {
                     boolean hovered = allowHover && mouseX >= px + 8 && mouseX <= px + popW - 10
                             && mouseY >= Math.max(viewTop, curY) && mouseY < Math.min(viewBottom, curY + 20);
                     boolean active = hovered || i == ui.quickAddSelectedIdx;
-                    DrawUtils.fillRoundedRect(ctx, px + 8, curY, popW - 18, 19, 3, active ? theme.buttonHover : theme.cardBg);
-                    DrawUtils.drawCircle(ctx, px + 16.0f, curY + 9.5f, 2.8f, n.getCategory().getHeaderColor());
                     if (active) {
-                        DrawUtils.strokeRoundedRect(ctx, px + 8, curY, popW - 18, 19, 3, 1.0f, theme.accentPrimary);
+                        DrawUtils.fillRoundedRect(ctx, px + 6, curY, popW - 14, 20, UITheme.controlCornerRadius(), theme.buttonBg);
                     }
+                    ctx.fill(px + 12, curY + 7, px + 18, curY + 13, StudioPanelsView.categorySwatch(n.getCategory()));
                     if (hovered) {
                         setHoverDocNode(n, px, popW, curY, screenW);
                     }
-                    ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(n.getTitle(), popW - 36)),
+                    ctx.drawText(tr, StudioUiContext.fit(tr, n.getTitle(), popW - 40),
                             px + 24, curY + 6, active ? theme.textBright : theme.textPrimary, false);
                     int y0 = Math.max(viewTop, curY), y1 = Math.min(viewBottom, curY + 19);
                     ui.modalClicks.add(px + 8, y0, popW - 18, y1 - y0, () -> {
@@ -128,10 +123,10 @@ final class StudioModalsView {
                         ui.screen.closeQuickAdd();
                     });
                 }
-                curY += 21;
+                curY += 20;
             }
             if (ui.quickAddMatches.isEmpty()) {
-                ctx.drawText(tr, AmbianticaI18n.cachedLiteral("No matches"), px + 14, viewTop + 8, theme.textMuted, false);
+                ctx.drawText(tr, AmbianticaI18n.text("gui.ambiantica.no_match", "No matching node"), px + 14, viewTop + 8, theme.textMuted, false);
             }
         } else {
             for (NodeCategory cat : NodeCategory.values()) {
@@ -141,31 +136,28 @@ final class StudioModalsView {
                 if (curY + 19 >= viewTop && curY <= viewBottom) {
                     boolean hov = allowHover && mouseX >= px + 8 && mouseX <= px + popW - 10
                             && mouseY >= Math.max(viewTop, curY) && mouseY < Math.min(viewBottom, curY + 19);
-                    DrawUtils.fillRoundedRect(ctx, px + 8, curY, popW - 18, 19, 3, hov ? theme.buttonHover : theme.cardBg);
-                    DrawUtils.fillRoundedRect(ctx, px + 8, curY + 3, 3, 13, 1, cat.getHeaderColor());
-                    DrawUtils.drawIcon(ctx, expanded ? DrawUtils.Icon.CHEVRON_DOWN : DrawUtils.Icon.CHEVRON_RIGHT,
-                            px + 14.0f, curY + 5.5f, 8.0f, theme.textBright);
-                    ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(cat.getDisplayName() + " (" + list.size() + ")", popW - 36)),
-                            px + 25, curY + 6, theme.textBright, false);
+                    if (hov) {
+                        DrawUtils.fillRoundedRect(ctx, px + 6, curY, popW - 14, 20, UITheme.controlCornerRadius(), theme.cardBg);
+                    }
+                    StudioPanelsView.drawCategoryRow(ctx, tr, cat, list.size(), expanded, px + 6, curY, popW - 14, theme);
                     int y0 = Math.max(viewTop, curY), y1 = Math.min(viewBottom, curY + 19);
                     ui.modalClicks.add(px + 8, y0, popW - 18, y1 - y0, () -> {
                         if (ui.menuCollapsedCategories.contains(cat)) ui.menuCollapsedCategories.remove(cat);
                         else ui.menuCollapsedCategories.add(cat);
                     });
                 }
-                curY += 21;
+                curY += 22;
                 if (expanded) {
                     for (Node n : list) {
                         if (curY + 18 >= viewTop && curY <= viewBottom) {
                             boolean hovered = allowHover && mouseX >= px + 14 && mouseX <= px + popW - 10
                                     && mouseY >= Math.max(viewTop, curY) && mouseY < Math.min(viewBottom, curY + 18);
                             if (hovered) {
-                                DrawUtils.fillRoundedRect(ctx, px + 14, curY, popW - 24, 18, 3, theme.buttonHover);
+                                DrawUtils.fillRoundedRect(ctx, px + 6, curY, popW - 14, 20, UITheme.controlCornerRadius(), theme.buttonBg);
                                 setHoverDocNode(n, px, popW, curY, screenW);
                             }
-                            DrawUtils.drawCircle(ctx, px + 21.0f, curY + 9.0f, 2.3f, cat.getHeaderColor());
-                            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(n.getTitle(), popW - 38)),
-                                    px + 28, curY + 5, hovered ? theme.textBright : theme.textPrimary, false);
+                            ctx.drawText(tr, StudioUiContext.fit(tr, n.getTitle(), popW - 50),
+                                    px + 32, curY + 6, hovered ? theme.textBright : theme.textPrimary, false);
                             int y0 = Math.max(viewTop, curY), y1 = Math.min(viewBottom, curY + 18);
                             ui.modalClicks.add(px + 14, y0, popW - 24, y1 - y0, () -> {
                                 ui.screen.addNodeAtWorld(n, ui.quickAddWorldX - n.getDisplayWidth() * 0.5, ui.quickAddWorldY - n.getDisplayHeight() * 0.5);
@@ -174,17 +166,14 @@ final class StudioModalsView {
                         }
                         curY += 20;
                     }
+                    curY += 4;
                 }
             }
         }
-        ctx.disableScissor();
+        DrawUtils.popClip(ctx);
 
-        if (ui.maxQuickAddScroll > 0) {
-            int trackH = viewH - 6;
-            int thumbH = Math.max(16, (int) (trackH * (viewH / (double) totalContentH)));
-            int thumbY = viewTop + 3 + (int) ((ui.quickAddScrollY / ui.maxQuickAddScroll) * (trackH - thumbH));
-            DrawUtils.fillRoundedRect(ctx, px + popW - 6, thumbY, 3, thumbH, 1, (0x88 << 24) | (theme.accentHighlight & 0x00FFFFFF));
-        }
+        StudioUiContext.drawScrollThumb(ctx, px + popW - 5, viewTop + 3, viewH - 6, viewH, totalContentH,
+                ui.quickAddScrollY, ui.maxQuickAddScroll);
     }
 
     private void setHoverDocNode(Node n, int px, int popW, int rowY, int screenW) {
@@ -202,91 +191,47 @@ final class StudioModalsView {
         ui.modalSliders.reset();
         ProjectManager pm = ProjectManager.getInstance();
         UITheme.StudioTheme theme = UITheme.current();
-        int effPrimary = UITheme.effectiveAccentPrimary(theme);
-        int effHighlight = UITheme.effectiveAccentHighlight(theme);
         float openAnim = UiAnimator.easeOutCubic(ui.modalAnimProgress);
 
-        int mw = Math.min(590, screenW - 44);
-        int mh = Math.min(460, screenH - ui.topBarHeight - 24);
+        int mw = Math.min(640, screenW - 44);
+        int mh = Math.min(420, screenH - ui.topBarHeight - 24);
         int mx = (screenW - mw) / 2;
-        int my = ui.topBarHeight + (screenH - ui.topBarHeight - mh) / 2 + Math.round((1.0f - openAnim) * 8.0f);
+        int my = ui.topBarHeight + (screenH - ui.topBarHeight - mh) / 2 + Math.round((1.0f - openAnim) * 6.0f);
 
-        drawModalShell(ctx, tr, mx, my, mw, mh, DrawUtils.Icon.SETTINGS,
-                AmbianticaI18n.text("gui.ambiantica.modal.settings", "STUDIO PREFERENCES"),
+        drawModalShell(ctx, tr, mx, my, mw, mh,
+                AmbianticaI18n.text("gui.ambiantica.modal.settings", "Preferences"),
                 () -> ui.isSettingsModalOpen = false, mouseX, mouseY, screenW, screenH, theme);
 
-        // Top 3-tab bar inside Settings modal
-        int tabBarY = my + 37;
-        int tabBarH = 22;
-        int tabGap = 6;
-        int tabW = (mw - 28 - tabGap * 2) / 3;
+        // Section list on the left, reset pinned under it
+        int navW = mw >= 540 ? 136 : 100;
+        int bodyTop = my + MODAL_HEADER_H;
+        ctx.fill(mx + navW, bodyTop, mx + navW + 1, my + mh - 1, theme.borderColor);
         Text[] tabTitles = {
-                AmbianticaI18n.text("gui.ambiantica.settings.tab.appearance", "Appearance & Theme"),
-                AmbianticaI18n.text("gui.ambiantica.settings.tab.editor", "Editor & Animations"),
-                AmbianticaI18n.text("gui.ambiantica.settings.tab.compiler", "Compiler & Shortcuts")
+                AmbianticaI18n.text("gui.ambiantica.settings.tab.appearance", "Appearance"),
+                AmbianticaI18n.text("gui.ambiantica.settings.tab.editor", "Editor"),
+                AmbianticaI18n.text("gui.ambiantica.settings.tab.compiler", "Compilation"),
         };
-        for (int t = 0; t < 3; t++) {
-            int tx = mx + 14 + t * (tabW + tabGap);
+        for (int t = 0; t < tabTitles.length; t++) {
+            int ty = bodyTop + 8 + t * 24;
             boolean active = ui.settingsTab == t;
-            boolean hov = mouseX >= tx && mouseX <= tx + tabW && mouseY >= tabBarY && mouseY < tabBarY + tabBarH;
+            boolean hov = mouseX >= mx + 8 && mouseX < mx + navW - 8 && mouseY >= ty && mouseY < ty + 22;
             float hf = ui.animator.hover("set_tab_" + t, hov);
-            int bg = active ? effPrimary : DrawUtils.blendArgb(theme.cardBg, theme.buttonHover, hf);
-            int brd = active ? effHighlight : DrawUtils.blendArgb(theme.borderColor, effHighlight, hf * 0.5f);
-            int cr = UITheme.controlCornerRadius();
-            DrawUtils.fillRoundedRect(ctx, tx, tabBarY, tabW, tabBarH, cr, bg);
-            DrawUtils.strokeRoundedRect(ctx, tx, tabBarY, tabW, tabBarH, cr, 1.0f, brd);
-            Text txt = tr.getWidth(tabTitles[t]) <= tabW - 10
-                    ? tabTitles[t]
-                    : AmbianticaI18n.cachedLiteral(tr.trimToWidth(tabTitles[t].getString(), tabW - 10));
-            ctx.drawText(tr, txt, tx + (tabW - tr.getWidth(txt)) / 2, tabBarY + 7,
-                    active ? 0xFFFFFFFF : (hov ? theme.textBright : theme.textPrimary), false);
+            if (active || hf > 0.02f) {
+                DrawUtils.fillRoundedRect(ctx, mx + 8, ty, navW - 16, 22, UITheme.controlCornerRadius(),
+                        active ? theme.buttonBg : DrawUtils.scaleAlpha(theme.cardBg, hf));
+            }
+            ctx.drawText(tr, StudioUiContext.fit(tr, tabTitles[t], navW - 32), mx + 16, ty + 7,
+                    active ? theme.textBright : theme.textPrimary, false);
             final int targetTab = t;
-            ui.modalClicks.add(tx, tabBarY, tabW, tabBarH, () -> {
+            ui.modalClicks.add(mx + 8, ty, navW - 16, 22, () -> {
                 ui.settingsTab = targetTab;
                 ui.settingsModalScrollY = 0.0;
                 ui.settingsScrollTarget = 0.0;
             });
         }
-
-        int viewTop = tabBarY + tabBarH + 8;
-        int viewBottom = my + mh - 42;
-        int viewH = viewBottom - viewTop;
-        int cardX = mx + 14;
-        int cardW = mw - 32;
-
-        int totalH = switch (ui.settingsTab) {
-            case 0 -> 18 + 38 + 10 + 18 + 108 + 10 + 18 + 120 + 12;
-            case 1 -> 18 + 90 + 10 + 18 + 132 + 12;
-            default -> 18 + 86 + 10 + 18 + 150 + 12;
-        };
-        ui.maxSettingsModalScroll = Math.max(0.0, totalH - viewH);
-        ui.settingsModalScrollY = Math.max(0.0, Math.min(ui.maxSettingsModalScroll, ui.settingsModalScrollY));
-
-        ctx.enableScissor(mx + 8, viewTop, mx + mw - 8, viewBottom);
-        int curY = viewTop + 4 - (int) ui.settingsModalScrollY;
-
-        if (ui.settingsTab == 0) {
-            curY = renderAppearanceSettingsTab(ctx, tr, pm, cardX, curY, cardW, viewTop, viewBottom, mouseX, mouseY, theme);
-        } else if (ui.settingsTab == 1) {
-            curY = renderEditorSettingsTab(ctx, tr, pm, cardX, curY, cardW, viewTop, viewBottom, mouseX, mouseY, theme);
-        } else {
-            curY = renderCompilerSettingsTab(ctx, tr, pm, cardX, curY, cardW, viewTop, viewBottom, mouseX, mouseY, theme);
-        }
-
-        ctx.disableScissor();
-
-        if (ui.maxSettingsModalScroll > 0) {
-            int trackH = viewH - 8;
-            int thumbH = Math.max(20, (int) (trackH * (viewH / (double) totalH)));
-            int thumbY = viewTop + 4 + (int) ((ui.settingsModalScrollY / ui.maxSettingsModalScroll) * (trackH - thumbH));
-            DrawUtils.fillRoundedRect(ctx, mx + mw - 10, thumbY, 4, thumbH, 2, effPrimary);
-        }
-
-        int footerTop = my + mh - 38;
-        ctx.fill(mx + 1, footerTop, mx + mw - 1, footerTop + 1, theme.borderColor);
-        Text resetTxt = AmbianticaI18n.text("gui.ambiantica.settings.reset", "Reset Defaults");
-        int resetW = Math.min(180, Math.max(116, tr.getWidth(resetTxt) + 26));
-        drawModalBtn(ctx, tr, mx + 14, footerTop + 7, resetW, 24, resetTxt, DrawUtils.Icon.RESET, mouseX, mouseY, () -> {
+        Text resetTxt = AmbianticaI18n.text("gui.ambiantica.settings.reset", "Reset defaults");
+        drawModalBtn(ctx, tr, mx + 8, my + mh - 30, Math.min(navW - 16, tr.getWidth(resetTxt) + 16), 22, resetTxt, null,
+                StudioUiContext.ButtonStyle.GHOST, mouseX, mouseY, () -> {
             pm.resetSettingsToDefaults();
             ui.canvas.setSnapToGrid(pm.isSnapToGrid());
             ui.showInspectorGuide = pm.isShowInspectorGuide();
@@ -297,39 +242,38 @@ final class StudioModalsView {
             AmbianticaI18n.setLanguageMode(pm.getLanguageMode());
             pm.saveAutosave();
             ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.settings_reset", "Preferences reset to defaults"),
-                    UITheme.current().accentWarning);
+                    UITheme.current().textMuted);
         });
 
-        Text closeTxt = AmbianticaI18n.text("gui.ambiantica.btn.close", "Close");
-        int closeW = 104;
-        boolean closeHov = mouseX >= mx + mw - closeW - 14 && mouseX <= mx + mw - 14
-                && mouseY >= footerTop + 7 && mouseY <= footerTop + 31;
-        StudioUiContext.drawFlatButton(ctx, tr, mx + mw - closeW - 14, footerTop + 7, closeW, 24,
-                closeTxt, DrawUtils.Icon.CHECK, effPrimary, effHighlight, 0xFFFFFFFF,
-                mouseX, mouseY, true, ui.animator, "set_close");
-        if (closeHov) {
-            DrawUtils.strokeRoundedRect(ctx, mx + mw - closeW - 14, footerTop + 7, closeW, 24,
-                    UITheme.controlCornerRadius(), 1.0f, 0xFFFFFFFF);
-        }
-        ui.modalClicks.add(mx + mw - closeW - 14, footerTop + 7, closeW, 24, () -> ui.isSettingsModalOpen = false);
+        int viewTop = bodyTop + 1;
+        int viewBottom = my + mh - 2;
+        int viewH = viewBottom - viewTop;
+        int contentX = mx + navW + 17;
+        int contentW = mw - navW - 34;
+
+        DrawUtils.pushClip(ctx, mx + navW + 1, viewTop, mx + mw - 1, viewBottom);
+        int startY = viewTop + 12 - (int) ui.settingsModalScrollY;
+        int endY = switch (ui.settingsTab) {
+            case 0 -> renderAppearanceSettingsTab(ctx, tr, pm, contentX, startY, contentW, viewTop, viewBottom, mouseX, mouseY, theme);
+            case 1 -> renderEditorSettingsTab(ctx, tr, pm, contentX, startY, contentW, viewTop, viewBottom, mouseX, mouseY, theme);
+            default -> renderCompilerSettingsTab(ctx, tr, pm, contentX, startY, contentW, viewTop, viewBottom, mouseX, mouseY, theme);
+        };
+        DrawUtils.popClip(ctx);
+
+        int totalH = endY - startY + 20;
+        ui.maxSettingsModalScroll = Math.max(0.0, totalH - viewH);
+        ui.settingsModalScrollY = Math.max(0.0, Math.min(ui.maxSettingsModalScroll, ui.settingsModalScrollY));
+        StudioUiContext.drawScrollThumb(ctx, mx + mw - 6, viewTop + 4, viewH - 8, viewH, totalH,
+                ui.settingsModalScrollY, ui.maxSettingsModalScroll);
     }
 
     private int renderAppearanceSettingsTab(DrawContext ctx, TextRenderer tr, ProjectManager pm,
-                                            int cardX, int curY, int cardW, int viewTop, int viewBottom,
+                                            int x, int curY, int w, int viewTop, int viewBottom,
                                             int mouseX, int mouseY, UITheme.StudioTheme theme) {
-        int pr = UITheme.panelCornerRadius() + 1;
-        int effPrimary = UITheme.effectiveAccentPrimary(theme);
-        int effHighlight = UITheme.effectiveAccentHighlight(theme);
-
-        // Section 1: Language
-        curY = drawSettingsSectionHeader(ctx, tr, cardX, curY,
-                AmbianticaI18n.text("gui.ambiantica.settings.sec.interface", "Interface & Language"), theme);
-        DrawUtils.fillRoundedRect(ctx, cardX, curY, cardW, 38, pr, theme.cardBg);
-        DrawUtils.strokeRoundedRect(ctx, cardX, curY, cardW, 38, pr, 1.0f, theme.borderColor);
-        drawSettingsSegmentedRow(ctx, tr, cardX, curY + 8, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.lang", "Interface Language"),
+        curY = drawSettingsSegmentedRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.lang", "Language"),
                 new Text[]{
-                        AmbianticaI18n.text("gui.ambiantica.settings.lang.auto", "Auto (MC)"),
+                        AmbianticaI18n.text("gui.ambiantica.settings.lang.auto", "Automatic"),
                         AmbianticaI18n.text("gui.ambiantica.settings.lang.fr", "Français"),
                         AmbianticaI18n.text("gui.ambiantica.settings.lang.en", "English")
                 },
@@ -340,99 +284,84 @@ final class StudioModalsView {
                     AmbianticaI18n.setLanguageMode(val);
                     pm.saveAutosave();
                     ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.lang_changed", "Language updated"),
-                            UITheme.effectiveAccentPrimary(UITheme.current()));
+                            UITheme.current().textMuted);
                 },
                 mouseX, mouseY, theme);
-        curY += 48;
 
-        // Section 2: 2x3 Visual Theme Cards
-        curY = drawSettingsSectionHeader(ctx, tr, cardX, curY,
-                AmbianticaI18n.text("gui.ambiantica.settings.theme", "Color Theme"), theme);
-        int themeSecH = 104;
-        DrawUtils.fillRoundedRect(ctx, cardX, curY, cardW, themeSecH, pr, theme.cardBg);
-        DrawUtils.strokeRoundedRect(ctx, cardX, curY, cardW, themeSecH, pr, 1.0f, theme.borderColor);
+        // Theme previews: canvas, node and accent of each theme
+        curY = drawSettingsSectionHeader(ctx, tr, x, curY, w,
+                AmbianticaI18n.text("gui.ambiantica.settings.theme", "Theme"), theme);
         UITheme.StudioTheme[] themes = UITheme.StudioTheme.values();
         int cols = 3;
-        int cellGap = 6;
-        int cellW = (cardW - 20 - cellGap * (cols - 1)) / cols;
-        int cellH = 40;
+        int gap = 10;
+        int cellW = (w - gap * (cols - 1)) / cols;
+        int previewH = 34;
+        int cellStride = previewH + 24;
+        int cr = UITheme.controlCornerRadius();
         for (int i = 0; i < themes.length; i++) {
             UITheme.StudioTheme st = themes[i];
-            int col = i % cols;
-            int row = i / cols;
-            int cx = cardX + 10 + col * (cellW + cellGap);
-            int cy = curY + 8 + row * (cellH + cellGap);
+            int cx = x + (i % cols) * (cellW + gap);
+            int cy = curY + (i / cols) * cellStride;
             boolean active = st == theme;
-            boolean inClip = cy + cellH >= viewTop && cy <= viewBottom;
-            boolean hov = inClip && mouseX >= cx && mouseX <= cx + cellW && mouseY >= Math.max(viewTop, cy) && mouseY < Math.min(viewBottom, cy + cellH);
-            float hf = ui.animator.hover("theme_" + st.name(), hov);
-            int cr = UITheme.controlCornerRadius();
-            int cardFill = DrawUtils.blendArgb(0xFF000000 | st.canvasBgRgb, st.panelHeaderBg, active ? 0.8f : 0.4f);
-            DrawUtils.fillRoundedRect(ctx, cx, cy, cellW, cellH, cr, cardFill);
-            DrawUtils.strokeRoundedRect(ctx, cx, cy, cellW, cellH, cr, active ? 1.5f : 1.0f,
-                    active ? effHighlight : DrawUtils.blendArgb(st.borderColor, effHighlight, hf * 0.7f));
+            boolean inClip = cy + cellStride >= viewTop && cy <= viewBottom;
+            boolean hov = inClip && mouseX >= cx && mouseX < cx + cellW && mouseY >= Math.max(viewTop, cy) && mouseY < Math.min(viewBottom, cy + previewH + 16);
 
-            // Miniature preview dots (panel, node, accent)
-            DrawUtils.fillRoundedRect(ctx, cx + 6, cy + 7, 22, 12, 2, st.nodeBg);
-            DrawUtils.fillRoundedRect(ctx, cx + 6, cy + 7, 22, 4, 1, st.accentPrimary);
-            DrawUtils.drawCircle(ctx, cx + cellW - 18.0f, cy + 13.0f, 3.5f, st.accentPrimary);
-            DrawUtils.drawCircle(ctx, cx + cellW - 10.0f, cy + 13.0f, 3.0f, st.nodeSelectedBorder);
-
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(st.label, cellW - 12)),
-                    cx + 6, cy + 25, active ? 0xFFFFFFFF : st.textPrimary, false);
+            DrawUtils.fillRoundedRect(ctx, cx, cy, cellW, previewH, cr, 0xFF000000 | st.canvasBgRgb);
+            ctx.fill(cx + 3, cy + 3, cx + cellW / 4, cy + previewH - 3, 0xFF000000 | st.panelBg);
+            int nx = cx + cellW / 4 + 12;
+            int nw = cellW / 3;
+            ctx.fill(nx, cy + 8, nx + nw, cy + previewH - 8, 0xFF000000 | st.nodeBg);
+            ctx.fill(nx, cy + 8, nx + nw, cy + 12, st.accentPrimary);
+            ctx.fill(nx + 4, cy + 16, nx + nw - 8, cy + 17, st.textMuted);
+            ctx.fill(nx + 4, cy + 20, nx + nw / 2, cy + 21, st.textMuted);
+            DrawUtils.strokeRoundedRect(ctx, cx, cy, cellW, previewH, cr, 1.0f,
+                    active ? theme.textBright : (hov ? theme.textMuted : theme.borderColor));
+            ctx.drawText(tr, StudioUiContext.fit(tr, st.label, cellW), cx, cy + previewH + 5,
+                    active || hov ? theme.textBright : theme.textMuted, false);
             if (inClip) {
-                int y0 = Math.max(viewTop, cy), y1 = Math.min(viewBottom, cy + cellH);
+                int y0 = Math.max(viewTop, cy), y1 = Math.min(viewBottom, cy + previewH + 16);
                 ui.modalClicks.add(cx, y0, cellW, y1 - y0, () -> {
                     pm.setStudioTheme(st.name());
                     pm.saveAutosave();
                 });
             }
         }
-        curY += themeSecH + 10;
+        curY += ((themes.length + cols - 1) / cols) * cellStride - 2;
 
-        // Section 3: Accent Color + Corners + Panel & Backdrop Opacity
-        curY = drawSettingsSectionHeader(ctx, tr, cardX, curY,
-                AmbianticaI18n.text("gui.ambiantica.settings.sec.style", "Accent, Shape & Transparency"), theme);
-        int styleH = 122;
-        DrawUtils.fillRoundedRect(ctx, cardX, curY, cardW, styleH, pr, theme.cardBg);
-        DrawUtils.strokeRoundedRect(ctx, cardX, curY, cardW, styleH, pr, 1.0f, theme.borderColor);
+        curY = drawSettingsSectionHeader(ctx, tr, x, curY, w,
+                AmbianticaI18n.text("gui.ambiantica.settings.sec.style", "Style"), theme);
 
-        int ry = curY + 8;
-        Text accLbl = AmbianticaI18n.text("gui.ambiantica.settings.accent", "Accent Color");
-        ctx.drawText(tr, accLbl, cardX + 12, ry + 6, theme.textPrimary, false);
+        drawSettingsLabel(ctx, tr, AmbianticaI18n.text("gui.ambiantica.settings.accent", "Accent color"), x, curY, w, theme.textPrimary);
         UITheme.AccentPreset[] accents = UITheme.AccentPreset.values();
-        int swX0 = cardX + 140;
-        int swAvail = cardW - 152;
-        int swGap = 4;
-        int swW = Math.max(20, (swAvail - swGap * (accents.length - 1)) / accents.length);
-        boolean accInClip = ry + 20 >= viewTop && ry <= viewBottom;
+        int swX = settingsControlX(x, w);
+        int swStride = Math.min(24, (x + w - swX) / accents.length);
+        boolean accInClip = curY + 20 >= viewTop && curY <= viewBottom;
         for (int i = 0; i < accents.length; i++) {
             UITheme.AccentPreset ap = accents[i];
-            int bx = swX0 + i * (swW + swGap);
-            int bw = (i == accents.length - 1) ? (swX0 + swAvail - bx) : swW;
+            int sx = swX + i * swStride;
             boolean sel = ap.name().equalsIgnoreCase(pm.getAccentPreset());
-            boolean hov = accInClip && mouseX >= bx && mouseX <= bx + bw && mouseY >= Math.max(viewTop, ry) && mouseY < Math.min(viewBottom, ry + 20);
-            int dotCol = (ap == UITheme.AccentPreset.THEME_DEFAULT) ? theme.accentPrimary : ap.primary;
-            DrawUtils.fillRoundedRect(ctx, bx, ry, bw, 20, UITheme.controlCornerRadius(),
-                    sel ? DrawUtils.blendArgb(dotCol, 0xFF000000, 0.25f) : (hov ? theme.buttonHover : theme.fieldBg));
-            DrawUtils.strokeRoundedRect(ctx, bx, ry, bw, 20, UITheme.controlCornerRadius(), sel ? 1.4f : 1.0f,
-                    sel ? 0xFFFFFFFF : (hov ? effHighlight : theme.borderColor));
-            DrawUtils.drawCircle(ctx, bx + bw * 0.5f, ry + 10.0f, ap == UITheme.AccentPreset.THEME_DEFAULT ? 4.2f : 5.0f, dotCol);
+            boolean hov = accInClip && mouseX >= sx && mouseX < sx + swStride && mouseY >= Math.max(viewTop, curY) && mouseY < Math.min(viewBottom, curY + 20);
+            int col = ap == UITheme.AccentPreset.THEME_DEFAULT ? theme.accentPrimary : ap.primary;
+            DrawUtils.fillRoundedRect(ctx, sx + 2, curY + 2, 16, 16, cr, col);
             if (ap == UITheme.AccentPreset.THEME_DEFAULT) {
-                DrawUtils.drawCircle(ctx, bx + bw * 0.5f, ry + 10.0f, 1.8f, theme.nodeSelectedBorder);
+                // The theme's own accent: a centre dot tells it apart from the fixed colours
+                DrawUtils.drawCircle(ctx, sx + 10.0f, curY + 10.0f, 3.0f, theme.panelBg | 0xFF000000);
+            }
+            if (sel || hov) {
+                DrawUtils.strokeRoundedRect(ctx, sx, curY, 20, 20, cr + 1, 1.0f, sel ? theme.textBright : theme.textMuted);
             }
             if (accInClip) {
-                int y0 = Math.max(viewTop, ry), y1 = Math.min(viewBottom, ry + 20);
-                ui.modalClicks.add(bx, y0, bw, y1 - y0, () -> {
+                int y0 = Math.max(viewTop, curY), y1 = Math.min(viewBottom, curY + 20);
+                ui.modalClicks.add(sx, y0, swStride, y1 - y0, () -> {
                     pm.setAccentPreset(ap.name());
                     pm.saveAutosave();
                 });
             }
         }
-        ry += 28;
+        curY += SETTINGS_ROW;
 
-        ry = drawSettingsSegmentedRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.corners", "Corner Roundness"),
+        curY = drawSettingsSegmentedRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.corners", "Corners"),
                 new Text[]{
                         AmbianticaI18n.text("gui.ambiantica.settings.corners.sharp", "Sharp"),
                         AmbianticaI18n.text("gui.ambiantica.settings.corners.balanced", "Balanced"),
@@ -443,79 +372,36 @@ final class StudioModalsView {
                 val -> { pm.setCornerPreset(val); pm.saveAutosave(); },
                 mouseX, mouseY, theme);
 
-        ry = drawSettingsSliderRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.panel_opacity", "Panel Opacity"),
-                pm.getPanelOpacity(), 0.55f, 1.0f, effPrimary,
+        curY = drawSettingsSliderRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.panel_opacity", "Panel opacity"),
+                pm.getPanelOpacity(), 0.55f, 1.0f,
                 v -> pm.setPanelOpacity(Math.round(v * 20.0f) / 20.0f),
                 mouseX, mouseY, theme);
 
-        drawSettingsSliderRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.opacity", "Canvas Background Opacity"),
-                pm.getBackdropOpacity(), 0.05f, 0.95f, effPrimary,
+        return drawSettingsSliderRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.opacity", "Background opacity"),
+                pm.getBackdropOpacity(), 0.05f, 0.95f,
                 v -> pm.setBackdropOpacity(Math.round(v * 20.0f) / 20.0f),
                 mouseX, mouseY, theme);
-
-        return curY + styleH + 10;
     }
 
     private int renderEditorSettingsTab(DrawContext ctx, TextRenderer tr, ProjectManager pm,
-                                         int cardX, int curY, int cardW, int viewTop, int viewBottom,
+                                         int x, int curY, int w, int viewTop, int viewBottom,
                                          int mouseX, int mouseY, UITheme.StudioTheme theme) {
-        int pr = UITheme.panelCornerRadius() + 1;
-
-        // Motion & Feedback card
-        curY = drawSettingsSectionHeader(ctx, tr, cardX, curY,
-                AmbianticaI18n.text("gui.ambiantica.settings.sec.motion", "Animations & Visual Feedback"), theme);
-        int mH = 88;
-        DrawUtils.fillRoundedRect(ctx, cardX, curY, cardW, mH, pr, theme.cardBg);
-        DrawUtils.strokeRoundedRect(ctx, cardX, curY, cardW, mH, pr, 1.0f, theme.borderColor);
-        int ry = curY + 8;
-        ry = drawSettingsSegmentedRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.animations", "UI Animations"),
+        curY = drawSettingsSegmentedRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.wire", "Wire shape"),
                 new Text[]{
-                        AmbianticaI18n.text("gui.ambiantica.settings.anim.snappy", "Snappy"),
-                        AmbianticaI18n.text("gui.ambiantica.settings.anim.smooth", "Smooth"),
-                        AmbianticaI18n.text("gui.ambiantica.settings.anim.off", "Off")
-                },
-                new String[]{"SNAPPY", "SMOOTH", "OFF"},
-                pm.getAnimationPreset(),
-                val -> { pm.setAnimationPreset(val); pm.saveAutosave(); },
-                mouseX, mouseY, theme);
-
-        ry = drawSettingsToggleRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.wire_flow", "Animated Wire Flow Pulse"),
-                pm.isWireFlowAnimation(),
-                () -> { pm.setWireFlowAnimation(!pm.isWireFlowAnimation()); pm.saveAutosave(); },
-                mouseX, mouseY, theme);
-
-        drawSettingsToggleRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.minimap", "Show Canvas Minimap"),
-                pm.isShowMinimap(),
-                () -> { pm.setShowMinimap(!pm.isShowMinimap()); pm.saveAutosave(); },
-                mouseX, mouseY, theme);
-        curY += mH + 10;
-
-        // Wires & Grid card
-        curY = drawSettingsSectionHeader(ctx, tr, cardX, curY,
-                AmbianticaI18n.text("gui.ambiantica.settings.sec.editor", "Node Editor (Blender Style)"), theme);
-        int eH = 120;
-        DrawUtils.fillRoundedRect(ctx, cardX, curY, cardW, eH, pr, theme.cardBg);
-        DrawUtils.strokeRoundedRect(ctx, cardX, curY, cardW, eH, pr, 1.0f, theme.borderColor);
-        ry = curY + 8;
-        ry = drawSettingsSegmentedRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.wire", "Wire Style"),
-                new Text[]{
-                        AmbianticaI18n.text("gui.ambiantica.settings.wire.bezier", "Blender Curves"),
+                        AmbianticaI18n.text("gui.ambiantica.settings.wire.bezier", "Curved"),
                         AmbianticaI18n.text("gui.ambiantica.settings.wire.straight", "Straight"),
-                        AmbianticaI18n.text("gui.ambiantica.settings.wire.step", "Circuit (90°)")
+                        AmbianticaI18n.text("gui.ambiantica.settings.wire.step", "Right angle")
                 },
                 new String[]{"BEZIER", "STRAIGHT", "STEP"},
                 pm.getWireStyle(),
                 val -> { pm.setWireStyle(val); pm.saveAutosave(); },
                 mouseX, mouseY, theme);
 
-        ry = drawSettingsSegmentedRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.wire_thick", "Wire Thickness"),
+        curY = drawSettingsSegmentedRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.wire_thick", "Wire thickness"),
                 new Text[]{
                         AmbianticaI18n.text("gui.ambiantica.settings.wire_thick.thin", "Thin"),
                         AmbianticaI18n.text("gui.ambiantica.settings.wire_thick.normal", "Normal"),
@@ -526,11 +412,11 @@ final class StudioModalsView {
                 val -> { pm.setWireThickness(val); pm.saveAutosave(); },
                 mouseX, mouseY, theme);
 
-        ry = drawSettingsSegmentedRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.grid", "Background Grid"),
+        curY = drawSettingsSegmentedRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.grid", "Grid"),
                 new Text[]{
-                        AmbianticaI18n.text("gui.ambiantica.settings.grid.lines", "Blender Grid (2-Level)"),
-                        AmbianticaI18n.text("gui.ambiantica.settings.grid.dots", "Dots Grid"),
+                        AmbianticaI18n.text("gui.ambiantica.settings.grid.lines", "Lines"),
+                        AmbianticaI18n.text("gui.ambiantica.settings.grid.dots", "Dots"),
                         AmbianticaI18n.text("gui.ambiantica.settings.grid.none", "None")
                 },
                 new String[]{"LINES", "DOTS", "NONE"},
@@ -538,8 +424,8 @@ final class StudioModalsView {
                 val -> { pm.setGridStyle(val); pm.saveAutosave(); },
                 mouseX, mouseY, theme);
 
-        drawSettingsToggleRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.snap", "Snap Nodes to Grid (10px)"),
+        curY = drawSettingsToggleRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.snap", "Snap nodes to grid"),
                 pm.isSnapToGrid(),
                 () -> {
                     boolean next = !pm.isSnapToGrid();
@@ -548,22 +434,55 @@ final class StudioModalsView {
                     pm.saveAutosave();
                 },
                 mouseX, mouseY, theme);
-        return curY + eH + 10;
+
+        curY = drawSettingsToggleRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.minimap", "Show minimap"),
+                pm.isShowMinimap(),
+                () -> { pm.setShowMinimap(!pm.isShowMinimap()); pm.saveAutosave(); },
+                mouseX, mouseY, theme);
+
+        curY = drawSettingsSectionHeader(ctx, tr, x, curY, w,
+                AmbianticaI18n.text("gui.ambiantica.settings.sec.motion", "Animations"), theme);
+
+        curY = drawSettingsSegmentedRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.animations", "Interface"),
+                new Text[]{
+                        AmbianticaI18n.text("gui.ambiantica.settings.anim.snappy", "Fast"),
+                        AmbianticaI18n.text("gui.ambiantica.settings.anim.smooth", "Smooth"),
+                        AmbianticaI18n.text("gui.ambiantica.settings.anim.off", "Off")
+                },
+                new String[]{"SNAPPY", "SMOOTH", "OFF"},
+                pm.getAnimationPreset(),
+                val -> { pm.setAnimationPreset(val); pm.saveAutosave(); },
+                mouseX, mouseY, theme);
+
+        return drawSettingsToggleRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.wire_flow", "Show data flow on wires"),
+                pm.isWireFlowAnimation(),
+                () -> { pm.setWireFlowAnimation(!pm.isWireFlowAnimation()); pm.saveAutosave(); },
+                mouseX, mouseY, theme);
     }
 
-    private int renderCompilerSettingsTab(DrawContext ctx, TextRenderer tr, ProjectManager pm,
-                                          int cardX, int curY, int cardW, int viewTop, int viewBottom,
-                                          int mouseX, int mouseY, UITheme.StudioTheme theme) {
-        int pr = UITheme.panelCornerRadius() + 1;
-        curY = drawSettingsSectionHeader(ctx, tr, cardX, curY,
-                AmbianticaI18n.text("gui.ambiantica.settings.sec.iris", "Compilation & Live Reload"), theme);
-        int secH = 88;
-        DrawUtils.fillRoundedRect(ctx, cardX, curY, cardW, secH, pr, theme.cardBg);
-        DrawUtils.strokeRoundedRect(ctx, cardX, curY, cardW, secH, pr, 1.0f, theme.borderColor);
+    private static final String[][] SHORTCUTS = {
+            {"O", "gui.ambiantica.key.studio", "Open or close the editor"},
+            {"F5", "gui.ambiantica.key.reload", "Compile and reload"},
+            {"F8", "gui.ambiantica.key.bugs", "Bug reports"},
+            {"Shift+A", "gui.ambiantica.key.add", "Add a node (or right click)"},
+            {"F", "gui.ambiantica.key.frame", "Frame the graph"},
+            {"L", "gui.ambiantica.key.arrange", "Arrange nodes"},
+            {"H", "gui.ambiantica.key.collapse", "Collapse the selection"},
+            {"M", "gui.ambiantica.key.mute", "Mute the selection"},
+            {"T / N", "gui.ambiantica.key.panels", "Left and right panels"},
+            {"Ctrl+Drag", "gui.ambiantica.key.cut", "Cut wires"},
+            {"Ctrl+Shift+Click", "gui.ambiantica.key.isolate", "Preview a single node"},
+            {"Ctrl+Z / Y", "gui.ambiantica.key.undo", "Undo, redo"}
+    };
 
-        int ry = curY + 8;
-        ry = drawSettingsToggleRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.autoreload", "Auto-Reload Iris on Edit"),
+    private int renderCompilerSettingsTab(DrawContext ctx, TextRenderer tr, ProjectManager pm,
+                                          int x, int curY, int w, int viewTop, int viewBottom,
+                                          int mouseX, int mouseY, UITheme.StudioTheme theme) {
+        curY = drawSettingsToggleRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.autoreload", "Reload Iris on every edit"),
                 pm.isAutoReloadEnabled(),
                 () -> {
                     boolean next = !pm.isAutoReloadEnabled();
@@ -572,13 +491,16 @@ final class StudioModalsView {
                     pm.saveAutosave();
                 },
                 mouseX, mouseY, theme);
-        ry = drawSettingsToggleRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.tooltips", "Hover Node Descriptions"),
+
+        curY = drawSettingsSectionHeader(ctx, tr, x, curY, w,
+                AmbianticaI18n.text("gui.ambiantica.settings.sec.help", "Help"), theme);
+        curY = drawSettingsToggleRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.tooltips", "Show tooltips on hover"),
                 pm.isShowHoverTooltips(),
                 () -> { pm.setShowHoverTooltips(!pm.isShowHoverTooltips()); pm.saveAutosave(); },
                 mouseX, mouseY, theme);
-        drawSettingsToggleRow(ctx, tr, cardX, ry, cardW, viewTop, viewBottom,
-                AmbianticaI18n.text("gui.ambiantica.settings.guide", "Show Guide in Node Inspector"),
+        curY = drawSettingsToggleRow(ctx, tr, x, curY, w, viewTop, viewBottom,
+                AmbianticaI18n.text("gui.ambiantica.settings.guide", "Describe the selected node"),
                 pm.isShowInspectorGuide(),
                 () -> {
                     boolean next = !pm.isShowInspectorGuide();
@@ -587,133 +509,103 @@ final class StudioModalsView {
                     pm.saveAutosave();
                 },
                 mouseX, mouseY, theme);
-        curY += secH + 10;
 
-        curY = drawSettingsSectionHeader(ctx, tr, cardX, curY,
-                AmbianticaI18n.text("gui.ambiantica.settings.sec.keys", "Keyboard Shortcuts"), theme);
-        String[][] shortcuts = {
-                {"O / Esc", "Open / Close Studio"},
-                {"F8", "Bug Reporter / Debug"},
-                {"Shift+A / RMB", "Quick Add Node Menu"},
-                {"F5", "Compile & Live Reload"},
-                {"F / L", "Frame Graph / Auto-Arrange"},
-                {"H / M", "Collapse / Mute Selected"},
-                {"T / N", "Toggle Left / Right Panels"},
-                {"Ctrl + Drag", "Knife Cut Wires"},
-                {"Ctrl + Shift + Click", "Isolate Node Preview"},
-                {"Ctrl + Z / Y", "Undo / Redo"}
-        };
-        int ksH = 12 + ((shortcuts.length + 1) / 2) * 20;
-        DrawUtils.fillRoundedRect(ctx, cardX, curY, cardW, ksH, pr, theme.cardBg);
-        DrawUtils.strokeRoundedRect(ctx, cardX, curY, cardW, ksH, pr, 1.0f, theme.borderColor);
-        int effHighlight = UITheme.effectiveAccentHighlight(theme);
-        int halfW = (cardW - 24) / 2;
-        for (int i = 0; i < shortcuts.length; i++) {
-            int col = i % 2;
-            int row = i / 2;
-            int sx = cardX + 12 + col * (halfW + 8);
-            int sy = curY + 8 + row * 20;
-            ctx.drawText(tr, AmbianticaI18n.monoLiteral(shortcuts[i][0]), sx, sy + 2, effHighlight, false);
-            int keyW = Math.min(115, tr.getWidth(AmbianticaI18n.monoLiteral(shortcuts[i][0])) + 8);
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(shortcuts[i][1], Math.max(40, halfW - keyW))),
-                    sx + keyW, sy + 2, theme.textPrimary, false);
+        curY = drawSettingsSectionHeader(ctx, tr, x, curY, w,
+                AmbianticaI18n.text("gui.ambiantica.settings.sec.keys", "Shortcuts"), theme);
+        int descX = settingsControlX(x, w);
+        for (String[] entry : SHORTCUTS) {
+            Text keys = AmbianticaI18n.text(entry[1] + ".combo", entry[0]);
+            DrawUtils.fillRoundedRect(ctx, x, curY, tr.getWidth(keys) + 10, 15, 2, theme.buttonBg);
+            ctx.drawText(tr, keys, x + 5, curY + 4, theme.textPrimary, false);
+            ctx.drawText(tr, StudioUiContext.fit(tr, AmbianticaI18n.text(entry[1], entry[2]), x + w - descX),
+                    descX, curY + 4, theme.textPrimary, false);
+            curY += 20;
         }
-        return curY + ksH + 10;
+        return curY;
     }
 
-    private int drawSettingsSliderRow(DrawContext ctx, TextRenderer tr, int cardX, int rowY, int cardW,
-                                      int clipTop, int clipBottom, Text label,
-                                      float val, float min, float max, int accentColor,
+    private static final int SETTINGS_ROW = 28;
+
+    private static int settingsControlX(int x, int w) {
+        return x + Math.min(168, w * 2 / 5);
+    }
+
+    private static void drawSettingsLabel(DrawContext ctx, TextRenderer tr, Text label, int x, int rowY, int w, int color) {
+        ctx.drawText(tr, StudioUiContext.fit(tr, label, settingsControlX(x, w) - x - 8), x, rowY + 6, color, false);
+    }
+
+    private int drawSettingsSliderRow(DrawContext ctx, TextRenderer tr, int x, int rowY, int w,
+                                      int clipTop, int clipBottom, Text label, float val, float min, float max,
                                       Consumer<Float> onDrag, int mouseX, int mouseY, UITheme.StudioTheme theme) {
-        int labelW = Math.min(200, cardW / 2 - 8);
-        ctx.drawText(tr, tr.getWidth(label) <= labelW ? label : AmbianticaI18n.cachedLiteral(tr.trimToWidth(label.getString(), labelW)),
-                cardX + 12, rowY + 6, theme.textPrimary, false);
-        int sliderX = cardX + 12 + labelW + 10;
-        int sliderW = cardX + cardW - 12 - sliderX;
-        int sliderH = 18;
-        String pct = Math.round(val * 100.0f) + "%";
-        boolean inClip = (rowY + sliderH >= clipTop && rowY <= clipBottom);
-        StudioUiContext.drawBlenderSliderBar(ctx, tr, sliderX, rowY + 1, sliderW, sliderH,
-                "", pct, val, min, max, accentColor, false, "", mouseX, mouseY, inClip, theme);
+        drawSettingsLabel(ctx, tr, label, x, rowY, w, theme.textPrimary);
+        int sliderX = settingsControlX(x, w);
+        int sliderW = x + w - sliderX;
+        int sliderH = 20;
+        boolean inClip = rowY + sliderH >= clipTop && rowY <= clipBottom;
+        StudioUiContext.drawBlenderSliderBar(ctx, tr, sliderX, rowY, sliderW, sliderH, "", Math.round(val * 100.0f) + "%",
+                val, min, max, UITheme.effectiveAccentPrimary(theme), false, "", mouseX, mouseY, inClip, theme);
         if (inClip) {
-            int sy0 = Math.max(viewTopClamp(clipTop), rowY + 1), sy1 = Math.min(clipBottom, rowY + 1 + sliderH);
-            if (sy1 > sy0) {
-                ui.modalSliders.add(sliderX, sy0, sliderW, sy1 - sy0, min, max, val, onDrag);
+            int y0 = Math.max(clipTop, rowY), y1 = Math.min(clipBottom, rowY + sliderH);
+            if (y1 > y0) {
+                ui.modalSliders.add(sliderX, y0, sliderW, y1 - y0, min, max, val, onDrag);
             }
         }
-        return rowY + 24;
+        return rowY + SETTINGS_ROW;
     }
 
-    private static int viewTopClamp(int clipTop) {
-        return clipTop;
+    private int drawSettingsSectionHeader(DrawContext ctx, TextRenderer tr, int x, int y, int w, Text title, UITheme.StudioTheme theme) {
+        ctx.fill(x, y + 4, x + w, y + 5, theme.borderColor);
+        ctx.drawText(tr, title, x, y + 16, theme.textMuted, false);
+        return y + 32;
     }
 
-    private int drawSettingsSectionHeader(DrawContext ctx, TextRenderer tr, int x, int y, Text title, UITheme.StudioTheme theme) {
-        ctx.drawText(tr, title, x + 2, y + 3, UITheme.effectiveAccentHighlight(theme), false);
-        return y + 16;
-    }
-
-    private int drawSettingsSegmentedRow(DrawContext ctx, TextRenderer tr, int cardX, int rowY, int cardW,
+    private int drawSettingsSegmentedRow(DrawContext ctx, TextRenderer tr, int x, int rowY, int w,
                                          int clipTop, int clipBottom, Text label, Text[] labels, String[] values,
                                          String activeValue, Consumer<String> onSelect,
                                          int mouseX, int mouseY, UITheme.StudioTheme theme) {
-        int rowH = 22;
-        int labelMaxW = Math.max(120, Math.min(188, cardW / 2 - 14));
-        ctx.drawText(tr, tr.getWidth(label) <= labelMaxW ? label : AmbianticaI18n.cachedLiteral(tr.trimToWidth(label.getString(), labelMaxW)),
-                cardX + 12, rowY + 6, theme.textPrimary, false);
-
-        int segX = cardX + 12 + labelMaxW + 8;
-        int segW = cardX + cardW - 12 - segX;
+        drawSettingsLabel(ctx, tr, label, x, rowY, w, theme.textPrimary);
+        int rowH = 20;
+        int segX = settingsControlX(x, w);
+        int segW = x + w - segX;
         int count = values.length;
-        int gap = 3;
-        int pillW = (segW - gap * (count - 1)) / count;
         boolean inClip = rowY + rowH >= clipTop && rowY <= clipBottom;
-        int effPrimary = UITheme.effectiveAccentPrimary(theme);
-        int effHighlight = UITheme.effectiveAccentHighlight(theme);
         int cr = UITheme.controlCornerRadius();
 
+        DrawUtils.fillRoundedRect(ctx, segX, rowY, segW, rowH, cr, theme.fieldBg);
         for (int i = 0; i < count; i++) {
-            int px = segX + i * (pillW + gap);
-            int pw = (i == count - 1) ? (segX + segW - px) : pillW;
+            int px = segX + segW * i / count;
+            int pw = segX + segW * (i + 1) / count - px;
             boolean sel = values[i].equalsIgnoreCase(activeValue);
-            boolean hov = inClip && mouseX >= px && mouseX <= px + pw && mouseY >= Math.max(clipTop, rowY) && mouseY < Math.min(clipBottom, rowY + rowH);
-            float hf = ui.animator.hover("seg_" + label.getString() + "_" + values[i], hov);
-            int bg = sel ? effPrimary : DrawUtils.blendArgb(theme.fieldBg, theme.buttonHover, hf);
-            DrawUtils.fillRoundedRect(ctx, px, rowY, pw, rowH, cr, bg);
-            DrawUtils.strokeRoundedRect(ctx, px, rowY, pw, rowH, cr, 1.0f,
-                    sel ? effHighlight : DrawUtils.blendArgb(theme.borderColor, effHighlight, hf * 0.5f));
-            Text txt = tr.getWidth(labels[i]) <= pw - 8 ? labels[i] : AmbianticaI18n.cachedLiteral(tr.trimToWidth(labels[i].getString(), pw - 8));
-            int tw = tr.getWidth(txt);
-            ctx.drawText(tr, txt, px + (pw - tw) / 2, rowY + 7,
-                    sel ? 0xFFFFFFFF : (hov ? theme.textBright : theme.textMuted), false);
+            boolean hov = inClip && mouseX >= px && mouseX < px + pw && mouseY >= Math.max(clipTop, rowY) && mouseY < Math.min(clipBottom, rowY + rowH);
+            if (sel) {
+                DrawUtils.fillRoundedRect(ctx, px + 1, rowY + 1, pw - 2, rowH - 2, Math.max(1, cr - 1), theme.buttonHover);
+            }
+            Text txt = StudioUiContext.fit(tr, labels[i], pw - 8);
+            ctx.drawText(tr, txt, px + (pw - tr.getWidth(txt)) / 2, rowY + 6,
+                    sel || hov ? theme.textBright : theme.textMuted, false);
             if (inClip) {
                 final String target = values[i];
                 int y0 = Math.max(clipTop, rowY), y1 = Math.min(clipBottom, rowY + rowH);
                 ui.modalClicks.add(px, y0, pw, y1 - y0, () -> onSelect.accept(target));
             }
         }
-        return rowY + 28;
+        return rowY + SETTINGS_ROW;
     }
 
-    private int drawSettingsToggleRow(DrawContext ctx, TextRenderer tr, int cardX, int rowY, int cardW,
+    private int drawSettingsToggleRow(DrawContext ctx, TextRenderer tr, int x, int rowY, int w,
                                       int clipTop, int clipBottom, Text label, boolean enabled, Runnable onToggle,
                                       int mouseX, int mouseY, UITheme.StudioTheme theme) {
-        int swW = 32, swH = 16;
-        int swX = cardX + cardW - 12 - swW;
-        int swY = rowY + 2;
+        int swW = 26, swH = 14;
         boolean inClip = rowY + 20 >= clipTop && rowY <= clipBottom;
-        boolean hov = inClip && mouseX >= cardX + 8 && mouseX <= cardX + cardW - 8
+        boolean hov = inClip && mouseX >= x && mouseX < x + w
                 && mouseY >= Math.max(clipTop, rowY) && mouseY < Math.min(clipBottom, rowY + 20);
-        int maxLblW = cardW - swW - 34;
-        ctx.drawText(tr, tr.getWidth(label) <= maxLblW ? label : AmbianticaI18n.cachedLiteral(tr.trimToWidth(label.getString(), maxLblW)),
-                cardX + 12, rowY + 6, hov ? theme.textBright : theme.textPrimary, false);
-        float switchAnim = ui.animator.toggle("sw_" + label.getString(), enabled);
-        DrawUtils.drawToggleSwitch(ctx, swX, swY, swW, swH, switchAnim, hov, theme);
+        ctx.drawText(tr, StudioUiContext.fit(tr, label, w - swW - 12), x, rowY + 6, hov ? theme.textBright : theme.textPrimary, false);
+        DrawUtils.drawToggleSwitch(ctx, x + w - swW, rowY + 3, swW, swH, ui.animator.toggle("sw_" + label.getString(), enabled), hov, theme);
         if (inClip) {
             int y0 = Math.max(clipTop, rowY), y1 = Math.min(clipBottom, rowY + 20);
-            ui.modalClicks.add(cardX + 8, y0, cardW - 16, y1 - y0, onToggle);
+            ui.modalClicks.add(x, y0, w, y1 - y0, onToggle);
         }
-        return rowY + 24;
+        return rowY + SETTINGS_ROW;
     }
 
     // --- Project Manager, Export & GLSL Diagnostics Modals ---
@@ -721,29 +613,35 @@ final class StudioModalsView {
     void renderProjectModal(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int screenW, int screenH) {
         ui.modalClicks.reset();
         UITheme.StudioTheme theme = UITheme.current();
-        int mw = Math.min(500, screenW - 72);
+        int mw = Math.min(500, screenW - (screenW < 400 ? 12 : 72));
         int mh = Math.min(380, screenH - ui.topBarHeight - 36);
         int mx = (screenW - mw) / 2;
         int my = ui.topBarHeight + (screenH - ui.topBarHeight - mh) / 2;
 
-        drawModalShell(ctx, tr, mx, my, mw, mh, DrawUtils.Icon.FOLDER,
+        drawModalShell(ctx, tr, mx, my, mw, mh,
                 AmbianticaI18n.text("gui.ambiantica.modal.projects", "PROJECT MANAGER"),
                 () -> { ui.isProjectModalOpen = false; ui.clearFocusedField(); }, mouseX, mouseY, screenW, screenH, theme);
 
         ProjectManager pm = ProjectManager.getInstance();
-        int curY = my + 42;
-        ctx.drawText(tr, AmbianticaI18n.cachedLiteral("Active: " + pm.getCurrentProjectName()), mx + 14, curY, theme.textMuted, false);
+        int curY = my + MODAL_HEADER_H + 12;
+        ctx.drawText(tr, StudioUiContext.fit(tr, AmbianticaI18n.tr("gui.ambiantica.projects.active", "Current project: %s", pm.getCurrentProjectName()), mw - 28),
+                mx + 14, curY, theme.textMuted, false);
         curY += 16;
 
+        Text saveTxt = AmbianticaI18n.text("gui.ambiantica.btn.save", "Save");
+        Text presetTxt = AmbianticaI18n.text("gui.ambiantica.btn.save_preset", "Save as preset");
+        int saveW = buttonWidth(tr, saveTxt);
+        int presetW = buttonWidth(tr, presetTxt);
+        int fieldW = mw - 28 - saveW - presetW - 12;
         ui.projectNameField.setX(mx + 14);
         ui.projectNameField.setY(curY);
-        ui.projectNameField.setWidth(mw - 202);
-        ui.projectNameField.setHeight(21);
+        ui.projectNameField.setWidth(fieldW);
+        ui.projectNameField.setHeight(22);
         ui.projectNameField.render(ctx, mouseX, mouseY, 0.0f);
-        ui.modalClicks.add(mx + 14, curY, mw - 202, 21, () -> ui.focusField(ui.projectNameField));
+        ui.modalClicks.add(mx + 14, curY, fieldW, 22, () -> ui.focusField(ui.projectNameField));
 
-        drawModalBtn(ctx, tr, mx + mw - 182, curY, 80, 21, AmbianticaI18n.text("gui.ambiantica.btn.save", "Save"),
-                DrawUtils.Icon.SAVE, mouseX, mouseY, () -> {
+        drawModalBtn(ctx, tr, mx + mw - 14 - saveW, curY, saveW, 22, saveTxt, null,
+                StudioUiContext.ButtonStyle.PRIMARY, mouseX, mouseY, () -> {
             try {
                 String saved = pm.saveNamedProject(ui.projectNameField.getTextValue(), ui.graph);
                 ui.projectNameField.setTextValue(saved);
@@ -753,107 +651,145 @@ final class StudioModalsView {
                 ui.showToast("Error: " + e.getMessage(), theme.accentDanger);
             }
         });
-        drawModalBtn(ctx, tr, mx + mw - 96, curY, 82, 21, AmbianticaI18n.cachedLiteral("Preset"),
-                DrawUtils.Icon.STAR, mouseX, mouseY, () -> {
+        drawModalBtn(ctx, tr, mx + mw - 20 - saveW - presetW, curY, presetW, 22, presetTxt, null,
+                StudioUiContext.ButtonStyle.NORMAL, mouseX, mouseY, () -> {
             try {
                 String saved = pm.saveUserPreset(ui.projectNameField.getTextValue(), ui.graph);
-                ui.showToast("Saved User Preset: " + saved, theme.accentSuccess);
+                ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.preset_saved", "Saved preset: %s", saved), theme.accentSuccess);
             } catch (IOException e) {
                 ui.showToast("Error: " + e.getMessage(), theme.accentDanger);
             }
         });
-        curY += 30;
+        curY += 38;
 
-        drawModalBtn(ctx, tr, mx + 14, curY, mw - 28, 22,
-                AmbianticaI18n.text("gui.ambiantica.btn.new_project", "New Empty Project"),
-                DrawUtils.Icon.PLUS, mouseX, mouseY, () -> {
+        ctx.drawText(tr, AmbianticaI18n.text("gui.ambiantica.projects.saved", "Saved projects"), mx + 14, curY + 6, theme.textMuted, false);
+        Text newTxt = AmbianticaI18n.text("gui.ambiantica.btn.new_project", "New project");
+        int newW = buttonWidth(tr, newTxt) + 14;
+        drawModalBtn(ctx, tr, mx + mw - 14 - newW, curY, newW, 20, newTxt, DrawUtils.Icon.PLUS,
+                StudioUiContext.ButtonStyle.GHOST, mouseX, mouseY, () -> {
             ui.screen.createFreshEmptyGraph();
             ui.isProjectModalOpen = false;
             ui.clearFocusedField();
         });
-        curY += 32;
-
-        ctx.drawText(tr, AmbianticaI18n.cachedLiteral("Saved Projects (.ambiantica):"), mx + 14, curY, theme.textBright, false);
-        curY += 14;
+        curY += 26;
 
         List<String> projects = pm.listNamedProjects();
         int viewBottom = my + mh - 14;
         int viewH = viewBottom - curY;
-        int totalH = projects.size() * 28 + 10;
+        int totalH = projects.size() * 26 + 8;
         ui.maxProjectModalScroll = Math.max(0.0, totalH - viewH);
         ui.projectModalScrollY = Math.max(0.0, Math.min(ui.maxProjectModalScroll, ui.projectModalScrollY));
 
-        DrawUtils.fillRoundedRect(ctx, mx + 14, curY, mw - 28, viewH, 5, theme.fieldBg);
-        DrawUtils.strokeRoundedRect(ctx, mx + 14, curY, mw - 28, viewH, 5, 1.0f, theme.borderColor);
-        ctx.enableScissor(mx + 14, curY, mx + mw - 14, viewBottom);
-
-        int rowY = curY + 6 - (int) ui.projectModalScrollY;
-        for (String name : projects) {
-            if (rowY + 24 >= curY && rowY <= viewBottom) {
-                DrawUtils.fillRoundedRect(ctx, mx + 20, rowY, mw - 40, 24, 4, theme.cardBg);
-                ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(name, mw - 170)),
-                        mx + 28, rowY + 8, theme.textPrimary, false);
-                drawClippedModalBtn(ctx, tr, mx + mw - 130, rowY + 2, 68, 20,
-                        AmbianticaI18n.text("gui.ambiantica.btn.load", "Load"), null, curY, viewBottom, mouseX, mouseY, () -> {
-                    try {
-                        NodeGraph loaded = pm.loadNamedProject(name);
-                        ui.screen.applyGraphContents(loaded, "Load Project " + name);
-                        ui.projectNameField.setTextValue(name);
-                        ui.exportNameField.setTextValue(name);
-                        ui.isProjectModalOpen = false;
-                        ui.clearFocusedField();
-                        ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.project_loaded", "Loaded project: %s", name), theme.accentPrimary);
-                    } catch (IOException e) {
-                        ui.showToast("Error: " + e.getMessage(), theme.accentDanger);
-                    }
-                });
-                drawClippedModalBtn(ctx, tr, mx + mw - 56, rowY + 2, 28, 20, null, DrawUtils.Icon.CLOSE, curY, viewBottom, mouseX, mouseY, () -> {
-                    try { pm.deleteNamedProject(name); } catch (IOException ignored) {}
-                });
-            }
-            rowY += 28;
+        drawListFrame(ctx, mx + 14, curY, mw - 28, viewH, theme);
+        if (projects.isEmpty()) {
+            ctx.drawText(tr, AmbianticaI18n.text("gui.ambiantica.projects.empty", "No saved project yet"), mx + 24, curY + 12, theme.textMuted, false);
         }
-        ctx.disableScissor();
+        DrawUtils.pushClip(ctx, mx + 14, curY, mx + mw - 14, viewBottom);
+
+        Text loadTxt = AmbianticaI18n.text("gui.ambiantica.btn.load", "Load");
+        int loadW = buttonWidth(tr, loadTxt);
+        Text cancelTxt = AmbianticaI18n.text("gui.ambiantica.btn.cancel", "Cancel");
+        Text deleteTxt = AmbianticaI18n.text("gui.ambiantica.btn.delete", "Delete");
+        int rowY = curY + 4 - (int) ui.projectModalScrollY;
+        for (String name : projects) {
+            if (rowY + 26 >= curY && rowY <= viewBottom) {
+                boolean hov = mouseX >= mx + 18 && mouseX < mx + mw - 18 && mouseY >= Math.max(curY, rowY) && mouseY < Math.min(viewBottom, rowY + 26);
+                if (hov) {
+                    DrawUtils.fillRoundedRect(ctx, mx + 18, rowY, mw - 36, 26, UITheme.controlCornerRadius(), theme.cardBg);
+                }
+                if ((StudioUiContext.PENDING_PROJECT + name).equals(ui.pendingDelete)) {
+                    // Cancel takes the place of the cross, so a double click never deletes
+                    int cancelW = buttonWidth(tr, cancelTxt);
+                    int deleteW = buttonWidth(tr, deleteTxt);
+                    int askW = mw - 64 - cancelW - deleteW;
+                    Text ask = AmbianticaI18n.cachedLiteral(AmbianticaI18n.tr("gui.ambiantica.confirm.project", "Delete %s?", name));
+                    // Too narrow for the question: the name matters more than the verb already on the button
+                    ctx.drawText(tr, tr.getWidth(ask) <= askW ? ask : StudioUiContext.fit(tr, name, askW),
+                            mx + 26, rowY + 9, theme.textBright, false);
+                    drawClippedModalBtn(ctx, tr, mx + mw - 28 - cancelW - deleteW, rowY + 3, deleteW, 20, deleteTxt, null,
+                            StudioUiContext.ButtonStyle.DANGER, curY, viewBottom, mouseX, mouseY, () -> {
+                        ui.pendingDelete = null;
+                        try {
+                            pm.deleteNamedProject(name);
+                            ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.project_deleted", "Deleted project: %s", name), theme.textMuted);
+                        } catch (IOException e) {
+                            ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.delete_failed", "Could not delete: %s", e.getMessage()), theme.accentDanger);
+                        }
+                    });
+                    drawClippedModalBtn(ctx, tr, mx + mw - 24 - cancelW, rowY + 3, cancelW, 20, cancelTxt, null,
+                            StudioUiContext.ButtonStyle.NORMAL, curY, viewBottom, mouseX, mouseY, () -> ui.pendingDelete = null);
+                } else {
+                    ctx.drawText(tr, StudioUiContext.fit(tr, name, mw - 86 - loadW),
+                            mx + 26, rowY + 9, hov ? theme.textBright : theme.textPrimary, false);
+                    drawClippedModalBtn(ctx, tr, mx + mw - 48 - loadW, rowY + 3, loadW, 20, loadTxt, null,
+                            StudioUiContext.ButtonStyle.NORMAL, curY, viewBottom, mouseX, mouseY, () -> {
+                        try {
+                            NodeGraph loaded = pm.loadNamedProject(name);
+                            ui.screen.applyGraphContents(loaded, "Load Project " + name);
+                            ui.projectNameField.setTextValue(name);
+                            ui.exportNameField.setTextValue(name);
+                            ui.isProjectModalOpen = false;
+                            ui.clearFocusedField();
+                            ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.project_loaded", "Loaded project: %s", name), theme.accentPrimary);
+                        } catch (IOException e) {
+                            ui.showToast("Error: " + e.getMessage(), theme.accentDanger);
+                        }
+                    });
+                    drawClippedModalBtn(ctx, tr, mx + mw - 44, rowY + 3, 20, 20, null, DrawUtils.Icon.CLOSE,
+                            StudioUiContext.ButtonStyle.GHOST, curY, viewBottom, mouseX, mouseY, () -> {
+                        ui.pendingDelete = StudioUiContext.PENDING_PROJECT + name;
+                    });
+                }
+            }
+            rowY += 26;
+        }
+        DrawUtils.popClip(ctx);
+        StudioUiContext.drawScrollThumb(ctx, mx + mw - 18, curY + 3, viewH - 6, viewH, totalH,
+                ui.projectModalScrollY, ui.maxProjectModalScroll);
     }
 
     void renderExportModal(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int screenW, int screenH) {
         ui.modalClicks.reset();
         UITheme.StudioTheme theme = UITheme.current();
         int mw = Math.min(450, screenW - 72);
-        int mh = 196;
+        int mh = 154;
         int mx = (screenW - mw) / 2;
         int my = ui.topBarHeight + (screenH - ui.topBarHeight - mh) / 2;
 
-        drawModalShell(ctx, tr, mx, my, mw, mh, DrawUtils.Icon.SAVE,
+        drawModalShell(ctx, tr, mx, my, mw, mh,
                 AmbianticaI18n.text("gui.ambiantica.modal.export", "EXPORT IRIS SHADERPACK (.ZIP)"),
                 () -> { ui.isExportModalOpen = false; ui.clearFocusedField(); }, mouseX, mouseY, screenW, screenH, theme);
 
-        int curY = my + 44;
-        ctx.drawText(tr, AmbianticaI18n.cachedLiteral("Shaderpack ZIP Name:"), mx + 16, curY, theme.textMuted, false);
+        int curY = my + MODAL_HEADER_H + 12;
+        ctx.drawText(tr, AmbianticaI18n.text("gui.ambiantica.export.name", "File name"), mx + 14, curY, theme.textMuted, false);
         curY += 14;
-        ui.exportNameField.setX(mx + 16);
+        ui.exportNameField.setX(mx + 14);
         ui.exportNameField.setY(curY);
-        ui.exportNameField.setWidth(mw - 32);
-        ui.exportNameField.setHeight(21);
+        ui.exportNameField.setWidth(mw - 28);
+        ui.exportNameField.setHeight(22);
         ui.exportNameField.render(ctx, mouseX, mouseY, 0.0f);
-        ui.modalClicks.add(mx + 16, curY, mw - 32, 21, () -> ui.focusField(ui.exportNameField));
-        curY += 34;
+        ui.modalClicks.add(mx + 14, curY, mw - 28, 22, () -> ui.focusField(ui.exportNameField));
+        curY += 32;
 
         int fileCount = (ui.lastCompilationResult != null && ui.lastCompilationResult.getShaderPack() != null)
                 ? ui.lastCompilationResult.getShaderPack().getFiles().size() : 0;
         long exposedCount = ui.graph.getNodes().stream()
                 .filter(n -> "true".equalsIgnoreCase(n.getProperty("exposed", "false"))).count();
-        ctx.drawText(tr, AmbianticaI18n.cachedLiteral("Files: " + fileCount + " | Iris Exposed Option Nodes: " + exposedCount),
-                mx + 16, curY, theme.textMuted, false);
-        curY += 28;
+        ctx.drawText(tr, StudioUiContext.fit(tr, AmbianticaI18n.tr("gui.ambiantica.export.summary", "%d files, %d Iris options", fileCount, exposedCount), mw - 28),
+                mx + 14, curY, theme.textMuted, false);
 
-        drawModalBtn(ctx, tr, mx + mw - 210, curY, 90, 24,
-                AmbianticaI18n.text("gui.ambiantica.btn.cancel", "Cancel"), null, mouseX, mouseY, () -> {
+        Text exportTxt = AmbianticaI18n.text("gui.ambiantica.btn.export", "Export");
+        Text cancelTxt = AmbianticaI18n.text("gui.ambiantica.btn.cancel", "Cancel");
+        int exportW = buttonWidth(tr, exportTxt);
+        int cancelW = buttonWidth(tr, cancelTxt);
+        int btnY = my + mh - 36;
+        drawModalBtn(ctx, tr, mx + mw - 20 - exportW - cancelW, btnY, cancelW, 22, cancelTxt, null,
+                StudioUiContext.ButtonStyle.GHOST, mouseX, mouseY, () -> {
             ui.isExportModalOpen = false;
             ui.clearFocusedField();
         });
-        drawModalBtn(ctx, tr, mx + mw - 112, curY, 96, 24,
-                AmbianticaI18n.cachedLiteral("Export .zip"), DrawUtils.Icon.SAVE, mouseX, mouseY, () -> {
+        drawModalBtn(ctx, tr, mx + mw - 14 - exportW, btnY, exportW, 22, exportTxt, null,
+                StudioUiContext.ButtonStyle.PRIMARY, mouseX, mouseY, () -> {
             ui.screen.exportShaderPackNamed(ui.exportNameField.getTextValue());
             ui.isExportModalOpen = false;
             ui.clearFocusedField();
@@ -863,13 +799,14 @@ final class StudioModalsView {
     void renderGlslModal(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int screenW, int screenH) {
         ui.modalClicks.reset();
         UITheme.StudioTheme theme = UITheme.current();
-        int pad = 40;
+        int pad = screenW < 560 ? 12 : 40;
         int mx = pad;
         int my = ui.topBarHeight + 12;
         int mw = Math.max(320, screenW - pad * 2);
-        int mh = Math.max(220, screenH - ui.topBarHeight - 28);
+        int mh = Math.min(screenH - 12, Math.max(220, screenH - ui.topBarHeight - 28));
+        my = Math.max(6, Math.min(my, screenH - mh - 6));
 
-        drawModalShell(ctx, tr, mx, my, mw, mh, DrawUtils.Icon.CODE,
+        drawModalShell(ctx, tr, mx, my, mw, mh,
                 AmbianticaI18n.text("gui.ambiantica.modal.glsl", "SHADER GLSL & IRIS DIAGNOSTICS"),
                 () -> ui.isGlslModalOpen = false, mouseX, mouseY, screenW, screenH, theme);
 
@@ -881,30 +818,45 @@ final class StudioModalsView {
         if (!tabs.contains(ui.selectedGlslTab)) ui.selectedGlslTab = "Diagnostics";
 
         int tabY = my + 38;
-        int tabX = mx + 12;
-        for (String tab : tabs) {
-            String shortLabel = tab.replace("shaders/", "");
-            Text tabTxt = AmbianticaI18n.cachedLiteral(shortLabel);
-            int tw = Math.min(130, tr.getWidth(tabTxt) + 16);
-            if (tabX + tw > mx + mw - 98) break;
-            boolean active = tab.equals(ui.selectedGlslTab);
-            boolean hov = mouseX >= tabX && mouseX <= tabX + tw && mouseY >= tabY && mouseY < tabY + 21;
-            DrawUtils.fillRoundedRect(ctx, tabX, tabY, tw, 21, 4,
-                    active ? theme.accentPrimary : (hov ? theme.buttonHover : theme.cardBg));
-            DrawUtils.strokeRoundedRect(ctx, tabX, tabY, tw, 21, 4, 1.0f,
-                    active ? theme.accentHighlight : theme.borderColor);
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(shortLabel, tw - 10)),
-                    tabX + 8, tabY + 6, active ? 0xFFFFFFFF : theme.textPrimary, false);
-            final String targetTab = tab;
-            ui.modalClicks.add(tabX, tabY, tw, 21, () -> { ui.selectedGlslTab = targetTab; ui.glslModalScrollY = 0; });
-            tabX += tw + 5;
+        Text copyTxt = AmbianticaI18n.text("gui.ambiantica.btn.copy", "Copy");
+        int copyW = buttonWidth(tr, copyTxt);
+        int tabEnd = mx + mw - 20 - copyW;
+        // Diagnostics stays in place; the files after it are paged with arrows when they do not all fit
+        int tabX = drawGlslTab(ctx, tr, mx + 12, tabY, tabs.get(0), mouseX, mouseY, theme);
+        int filesW = 0;
+        for (int i = 1; i < tabs.size(); i++) filesW += glslTabWidth(tr, tabs.get(i)) + 2;
+        boolean paged = tabX + filesW > tabEnd;
+        int first = 1;
+        if (paged) {
+            tabEnd -= 44;
+            int selected = tabs.indexOf(ui.selectedGlslTab);
+            int lastFirst = tabs.size() - 1;
+            for (int w = glslTabWidth(tr, tabs.get(lastFirst)); lastFirst > 1; lastFirst--) {
+                w += glslTabWidth(tr, tabs.get(lastFirst - 1)) + 2;
+                if (tabX + w > tabEnd) break;
+            }
+            first = Math.max(1, Math.min(lastFirst, ui.glslTabOffset + 1));
+            // Bring the open file into view once, when it changes; the arrows stay free afterwards
+            if (selected > 0 && !ui.selectedGlslTab.equals(ui.glslTabShown)) {
+                if (selected < first) first = selected;
+                while (first < selected && tabX + glslTabSpan(tr, tabs, first, selected) > tabEnd) first++;
+            }
+            ui.glslTabShown = ui.selectedGlslTab;
+            ui.glslTabOffset = first - 1;
+            boolean canBack = first > 1;
+            boolean canNext = first < lastFirst;
+            drawTabArrow(ctx, tabEnd + 4, tabY, DrawUtils.Icon.CHEVRON_LEFT, canBack, mouseX, mouseY, theme, () -> ui.glslTabOffset--);
+            drawTabArrow(ctx, tabEnd + 24, tabY, DrawUtils.Icon.CHEVRON_RIGHT, canNext, mouseX, mouseY, theme, () -> ui.glslTabOffset++);
+        }
+        for (int i = first; i < tabs.size(); i++) {
+            if (tabX + glslTabWidth(tr, tabs.get(i)) > tabEnd) break;
+            tabX = drawGlslTab(ctx, tr, tabX, tabY, tabs.get(i), mouseX, mouseY, theme);
         }
 
         String content = ui.screen.buildGlslTabContent(ui.selectedGlslTab);
-        drawModalBtn(ctx, tr, mx + mw - 88, tabY, 76, 21,
-                AmbianticaI18n.text("gui.ambiantica.btn.copy", "Copy"), null, mouseX, mouseY, () -> {
+        drawModalBtn(ctx, tr, mx + mw - 12 - copyW, tabY, copyW, 22, copyTxt, null, StudioUiContext.ButtonStyle.NORMAL, mouseX, mouseY, () -> {
             MinecraftClient.getInstance().keyboard.setClipboard(content);
-            ui.showToast("Copied " + ui.selectedGlslTab + " to clipboard", theme.accentSuccess);
+            ui.showToast(AmbianticaI18n.tr("gui.ambiantica.toast.copied", "Copied to clipboard"), theme.accentSuccess);
         });
 
         int viewTop = tabY + 27;
@@ -931,9 +883,8 @@ final class StudioModalsView {
         ui.maxGlslModalScroll = Math.max(0.0, totalH - viewH);
         ui.glslModalScrollY = Math.max(0.0, Math.min(ui.maxGlslModalScroll, ui.glslModalScrollY));
 
-        DrawUtils.fillRoundedRect(ctx, mx + 12, viewTop, mw - 24, viewH, 5, theme.fieldBg);
-        DrawUtils.strokeRoundedRect(ctx, mx + 12, viewTop, mw - 24, viewH, 5, 1.0f, theme.borderColor);
-        ctx.enableScissor(mx + 12, viewTop, mx + mw - 12, viewBottom);
+        drawListFrame(ctx, mx + 12, viewTop, mw - 24, viewH, theme);
+        DrawUtils.pushClip(ctx, mx + 12, viewTop, mx + mw - 12, viewBottom);
 
         int lineY = viewTop + 6 - (int) ui.glslModalScrollY;
         for (int i = 0; i < ui.cachedGlslLines.length; i++) {
@@ -942,241 +893,323 @@ final class StudioModalsView {
                 ctx.drawText(tr, AmbianticaI18n.monoLiteral(num), mx + 18, lineY, theme.textMuted, false);
                 String raw = ui.cachedGlslLines[i];
                 int lineCol = theme.textPrimary;
-                if (raw.toLowerCase(Locale.ROOT).contains("error")) lineCol = theme.accentDanger;
-                else if (raw.trim().startsWith("//") || raw.trim().startsWith("#")) lineCol = theme.accentHighlight;
+                if (isErrorLine(raw)) lineCol = theme.accentDanger;
+                else if (raw.trim().startsWith("//") || raw.trim().startsWith("#")) lineCol = theme.textMuted;
                 ctx.drawText(tr, ui.cachedGlslLineTexts[i], mx + 46, lineY, lineCol, false);
             }
             lineY += 11;
         }
-        ctx.disableScissor();
+        DrawUtils.popClip(ctx);
 
-        if (ui.maxGlslModalScroll > 0) {
-            int trackH = viewH - 6;
-            int thumbH = Math.max(16, (int) (trackH * (viewH / (double) totalH)));
-            int thumbY = viewTop + 3 + (int) ((ui.glslModalScrollY / ui.maxGlslModalScroll) * (trackH - thumbH));
-            DrawUtils.fillRoundedRect(ctx, mx + mw - 17, thumbY, 4, thumbH, 2, theme.accentHighlight);
+        StudioUiContext.drawScrollThumb(ctx, mx + mw - 16, viewTop + 3, viewH - 6, viewH, totalH,
+                ui.glslModalScrollY, ui.maxGlslModalScroll);
+    }
+
+    private static Text glslTabLabel(String tab) {
+        return "Diagnostics".equals(tab)
+                ? AmbianticaI18n.text("gui.ambiantica.glsl.diagnostics", "Diagnostics")
+                : AmbianticaI18n.cachedLiteral(tab.replace("shaders/", ""));
+    }
+
+    private static int glslTabWidth(TextRenderer tr, String tab) {
+        return tr.getWidth(glslTabLabel(tab)) + 14;
+    }
+
+    private static int glslTabSpan(TextRenderer tr, List<String> tabs, int from, int to) {
+        int w = 0;
+        for (int i = from; i <= to; i++) w += glslTabWidth(tr, tabs.get(i)) + (i > from ? 2 : 0);
+        return w;
+    }
+
+    private int drawGlslTab(DrawContext ctx, TextRenderer tr, int x, int y, String tab, int mouseX, int mouseY, UITheme.StudioTheme theme) {
+        int w = glslTabWidth(tr, tab);
+        boolean active = tab.equals(ui.selectedGlslTab);
+        boolean hov = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + 22;
+        if (active || hov) {
+            DrawUtils.fillRoundedRect(ctx, x, y, w, 22, UITheme.controlCornerRadius(), active ? theme.buttonBg : theme.cardBg);
         }
+        ctx.drawText(tr, glslTabLabel(tab), x + 7, y + 7, active || hov ? theme.textBright : theme.textMuted, false);
+        ui.modalClicks.add(x, y, w, 22, () -> { ui.selectedGlslTab = tab; ui.glslModalScrollY = 0; });
+        return x + w + 2;
+    }
+
+    private void drawTabArrow(DrawContext ctx, int x, int y, DrawUtils.Icon icon, boolean enabled,
+                              int mouseX, int mouseY, UITheme.StudioTheme theme, Runnable action) {
+        boolean hov = enabled && mouseX >= x && mouseX < x + 20 && mouseY >= y && mouseY < y + 22;
+        if (hov) DrawUtils.fillRoundedRect(ctx, x, y, 20, 22, UITheme.controlCornerRadius(), theme.buttonBg);
+        DrawUtils.drawIcon(ctx, icon, x + 5.0f, y + 6.0f, 10.0f,
+                enabled ? (hov ? theme.textBright : theme.textPrimary) : theme.buttonHover);
+        if (enabled) ui.modalClicks.add(x, y, 20, 22, action);
+    }
+
+    /** True for lines reporting a problem, not for "Errors: 0" or "No ... errors detected". */
+    private static boolean isErrorLine(String raw) {
+        String line = raw.trim().toLowerCase(Locale.ROOT);
+        return line.contains("error") && !line.equals("errors: 0") && !line.startsWith("no ") && !line.startsWith("//");
     }
 
     void renderDebugModal(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int screenW, int screenH) {
         ui.modalClicks.reset();
         UITheme.StudioTheme theme = UITheme.current();
-        int mw = Math.min(720, Math.max(460, screenW - 64));
-        int mh = Math.min(540, Math.max(340, screenH - ui.topBarHeight - 28));
+        int mw = Math.min(screenW - 12, Math.min(720, Math.max(460, screenW - 64)));
+        int mh = Math.min(screenH - 12, Math.min(540, Math.max(340, screenH - ui.topBarHeight - 28)));
+        // Not enough height for the full form: one-line description, no status line, tighter rows
+        boolean dense = mh < 320;
         int mx = (screenW - mw) / 2;
         int my = ui.topBarHeight + (screenH - ui.topBarHeight - mh) / 2;
+        // Short windows: slide over the toolbar rather than push the footer buttons off screen
+        my = Math.max(0, Math.min(my, screenH - mh - 6));
 
-        drawModalShell(ctx, tr, mx, my, mw, mh, DrawUtils.Icon.BUG,
+        drawModalShell(ctx, tr, mx, my, mw, mh,
                 AmbianticaI18n.text("gui.ambiantica.modal.debug", "DEBUG & BUG REPORTER [F8]"),
                 () -> { ui.isDebugModalOpen = false; ui.clearFocusedField(); }, mouseX, mouseY, screenW, screenH, theme);
 
         BugReportManager mgr = BugReportManager.getInstance();
         boolean compOk = ui.lastCompilationResult != null && ui.lastCompilationResult.isSuccess();
-        String irisStr = ui.lastReloadReport == null ? "NotReloaded"
-                : (ui.lastReloadReport.success() ? "Iris:OK" : "Iris:ERR");
         Node sel = ui.canvas.getSelectedNode();
-        String statusLine = String.format(Locale.US, "Graph: %d nodes, %d wires | Compile: %s | %s%s",
-                ui.graph.getNodes().size(), ui.graph.getConnections().size(),
-                ui.lastCompilationResult == null ? "Pending" : (compOk ? "OK" : "ERR(" + ui.lastCompilationResult.getErrors().size() + ")"),
-                irisStr,
-                sel != null ? (" | Node: " + sel.getTitle()) : "");
-        ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(statusLine, mw - 28)),
-                mx + 14, my + 37, theme.textMuted, false);
+        String compile = ui.lastCompilationResult == null
+                ? AmbianticaI18n.tr("gui.ambiantica.bug.compile_none", "not compiled")
+                : (compOk ? AmbianticaI18n.tr("gui.ambiantica.bug.compile_ok", "compiled")
+                : AmbianticaI18n.tr("gui.ambiantica.bug.compile_err", "compile errors: %d", ui.lastCompilationResult.getErrors().size()));
+        String iris = ui.lastReloadReport == null
+                ? AmbianticaI18n.tr("gui.ambiantica.bug.iris_none", "Iris not reloaded")
+                : (ui.lastReloadReport.success() ? AmbianticaI18n.tr("gui.ambiantica.bug.iris_ok", "Iris active")
+                : AmbianticaI18n.tr("gui.ambiantica.bug.iris_err", "Iris inactive"));
+        String statusLine = AmbianticaI18n.tr("gui.ambiantica.bug.graph", "%d nodes, %d connections",
+                ui.graph.getNodes().size(), ui.graph.getConnections().size())
+                + SEP + compile + SEP + iris + (sel != null ? SEP + sel.getTitle() : "");
+        if (!dense) ctx.drawText(tr, StudioUiContext.fit(tr, statusLine, mw - 28), mx + 14, my + MODAL_HEADER_H + 10, theme.textMuted, false);
 
         // Title + Severity row
-        int curY = my + 52;
-        int sevW = 114;
+        int curY = my + MODAL_HEADER_H + (dense ? 6 : 26);
+        int sevW = 120;
         int titleW = mw - 28 - sevW - 6;
+        ui.bugTitleField.setPlaceholder(AmbianticaI18n.text("gui.ambiantica.bug.title_ph", "Short bug title (optional)..."));
+        ui.bugDescField.setPlaceholder(AmbianticaI18n.text("gui.ambiantica.bug.desc_ph", "Describe what happened / steps to reproduce (Ctrl+V paste)..."));
         ui.bugTitleField.setX(mx + 14);
         ui.bugTitleField.setY(curY);
         ui.bugTitleField.setWidth(titleW);
-        ui.bugTitleField.setHeight(20);
+        ui.bugTitleField.setHeight(22);
         ui.bugTitleField.render(ctx, mouseX, mouseY, 0.0f);
-        ui.modalClicks.add(mx + 14, curY, titleW, 20, () -> ui.focusField(ui.bugTitleField));
+        ui.modalClicks.add(mx + 14, curY, titleW, 22, () -> ui.focusField(ui.bugTitleField));
 
-        int sevCol = switch (ui.bugSeverity) {
-            case HIGH -> theme.accentDanger;
-            case MEDIUM -> theme.accentWarning;
-            case LOW -> theme.accentSuccess;
-        };
-        drawTintedModalBtn(ctx, tr, mx + mw - 14 - sevW, curY, sevW, 20,
-                AmbianticaI18n.cachedLiteral("Sev: " + ui.bugSeverity.getLabel()),
-                null, theme.buttonBg, sevCol, theme.textBright, mouseX, mouseY, () -> {
+        int sevX = mx + mw - 14 - sevW;
+        drawModalBtn(ctx, tr, sevX, curY, sevW, 22,
+                AmbianticaI18n.cachedLiteral(AmbianticaI18n.tr("gui.ambiantica.bug.severity", "Severity: %s", ui.bugSeverity.getLabel())),
+                null, StudioUiContext.ButtonStyle.NORMAL, mouseX, mouseY, () -> {
             BugReportManager.BugSeverity[] all = BugReportManager.BugSeverity.values();
             ui.bugSeverity = all[(ui.bugSeverity.ordinal() + 1) % all.length];
         });
 
+        DrawUtils.drawCircle(ctx, sevX + 9.0f, curY + 11.0f, 2.5f, severityColor(ui.bugSeverity, theme));
+
         // Multiline description field
-        curY += 24;
+        curY += dense ? 25 : 28;
+        int descH = dense ? 22 : 46;
         ui.bugDescField.setX(mx + 14);
         ui.bugDescField.setY(curY);
         ui.bugDescField.setWidth(mw - 28);
-        ui.bugDescField.setHeight(46);
+        ui.bugDescField.setHeight(descH);
         ui.bugDescField.render(ctx, mouseX, mouseY, 0.0f);
-        ui.modalClicks.add(mx + 14, curY, mw - 28, 46, () -> ui.focusField(ui.bugDescField));
+        ui.modalClicks.add(mx + 14, curY, mw - 28, descH, () -> ui.focusField(ui.bugDescField));
 
         // Category + Context Toggles + Add Bug button row
-        curY += 50;
-        int addW = 104;
-        int graphTogW = 64;
-        int logTogW = 62;
-        int catW = Math.max(96, mw - 28 - addW - graphTogW - logTogW - 18);
-        drawModalBtn(ctx, tr, mx + 14, curY, catW, 21,
-                AmbianticaI18n.cachedLiteral(ui.bugCategory.getLabel()),
-                null, mouseX, mouseY, () -> {
+        curY += dense ? 25 : 52;
+        Text addTxt = AmbianticaI18n.text("gui.ambiantica.bug.add", "Add");
+        Text catTxt = AmbianticaI18n.cachedLiteral(AmbianticaI18n.tr("gui.ambiantica.bug.category", "Category: %s", ui.bugCategory.getLabel()));
+        int addW = buttonWidth(tr, addTxt);
+        Text graphTxt = AmbianticaI18n.text("gui.ambiantica.bug.with_graph", "Attach graph");
+        Text logsTxt = AmbianticaI18n.text("gui.ambiantica.bug.with_logs", "Attach logs");
+        // Room left for the category once the two checkboxes and "Add" are placed
+        int catRoom = mw - 28 - addW - 78 - tr.getWidth(graphTxt) - tr.getWidth(logsTxt);
+        if (buttonWidth(tr, catTxt) > catRoom) {
+            catTxt = AmbianticaI18n.cachedLiteral(ui.bugCategory.getLabel());
+        }
+        if (buttonWidth(tr, catTxt) > catRoom) {
+            catRoom += tr.getWidth(graphTxt) + tr.getWidth(logsTxt);
+            graphTxt = AmbianticaI18n.text("gui.ambiantica.bug.with_graph_short", "Graph");
+            logsTxt = AmbianticaI18n.text("gui.ambiantica.bug.with_logs_short", "Logs");
+            catRoom -= tr.getWidth(graphTxt) + tr.getWidth(logsTxt);
+        }
+        int catW = Math.min(buttonWidth(tr, catTxt), Math.max(40, catRoom));
+        drawModalBtn(ctx, tr, mx + 14, curY, catW, 22, catTxt, null, StudioUiContext.ButtonStyle.NORMAL, mouseX, mouseY, () -> {
             BugReportManager.BugCategory[] all = BugReportManager.BugCategory.values();
             ui.bugCategory = all[(ui.bugCategory.ordinal() + 1) % all.length];
         });
-        int gx = mx + 14 + catW + 6;
-        drawTintedModalBtn(ctx, tr, gx, curY, graphTogW, 21,
-                AmbianticaI18n.cachedLiteral(ui.bugIncludeGraph ? "+Graph" : "NoGraph"), null,
-                ui.bugIncludeGraph ? 0xFF1F3B4D : theme.buttonBg,
-                ui.bugIncludeGraph ? theme.accentHighlight : theme.borderColor,
-                ui.bugIncludeGraph ? theme.textBright : theme.textMuted,
-                mouseX, mouseY, () -> ui.bugIncludeGraph = !ui.bugIncludeGraph);
-        int lx = gx + graphTogW + 6;
-        drawTintedModalBtn(ctx, tr, lx, curY, logTogW, 21,
-                AmbianticaI18n.cachedLiteral(ui.bugIncludeDiagnostics ? "+Logs" : "NoLogs"), null,
-                ui.bugIncludeDiagnostics ? 0xFF1E402E : theme.buttonBg,
-                ui.bugIncludeDiagnostics ? theme.accentSuccess : theme.borderColor,
-                ui.bugIncludeDiagnostics ? theme.textBright : theme.textMuted,
-                mouseX, mouseY, () -> ui.bugIncludeDiagnostics = !ui.bugIncludeDiagnostics);
-        drawTintedModalBtn(ctx, tr, mx + mw - 14 - addW, curY, addW, 21,
-                AmbianticaI18n.text("gui.ambiantica.bug.add", "+ Add Bug"), DrawUtils.Icon.PLUS,
-                theme.accentPrimary, theme.accentHighlight, 0xFFFFFFFF,
-                mouseX, mouseY, ui.screen::submitCurrentBugReport);
+        int gx = mx + 14 + catW + 14;
+        gx += drawModalCheckbox(ctx, tr, gx, curY, graphTxt,
+                ui.bugIncludeGraph, mouseX, mouseY, theme, () -> ui.bugIncludeGraph = !ui.bugIncludeGraph);
+        drawModalCheckbox(ctx, tr, gx, curY, logsTxt,
+                ui.bugIncludeDiagnostics, mouseX, mouseY, theme, () -> ui.bugIncludeDiagnostics = !ui.bugIncludeDiagnostics);
+        drawModalBtn(ctx, tr, mx + mw - 14 - addW, curY, addW, 22, addTxt, null,
+                StudioUiContext.ButtonStyle.PRIMARY, mouseX, mouseY, ui.screen::submitCurrentBugReport);
 
         // Recorded Bugs Header
-        curY += 29;
+        curY += dense ? 25 : 34;
+        ctx.fill(mx + 1, curY, mx + mw - 1, curY + 1, theme.borderColor);
+        curY += dense ? 2 : 8;
         List<BugReportManager.BugEntry> bugs = mgr.getEntries();
         int total = bugs.size();
         int openCount = mgr.getOpenCount();
-        String listHeader = String.format(Locale.US, "Bugs (%d total, %d open)", total, openCount);
-        ctx.drawText(tr, AmbianticaI18n.cachedLiteral(listHeader), mx + 14, curY + 3, theme.textBright, false);
+        boolean confirming = total > 0 && StudioUiContext.PENDING_BUGS.equals(ui.pendingDelete);
+        Text clearAll = AmbianticaI18n.text("gui.ambiantica.bug.clear_all", "Delete all");
+        int clearAllW = buttonWidth(tr, clearAll);
+        int headerButtonsW = 0;
+        if (confirming) {
+            headerButtonsW = Math.max(clearAllW, buttonWidth(tr, AmbianticaI18n.text("gui.ambiantica.btn.cancel", "Cancel")))
+                    + buttonWidth(tr, AmbianticaI18n.text("gui.ambiantica.btn.delete", "Delete")) + 8;
+        } else if (total > 0) {
+            headerButtonsW = clearAllW + (total > openCount
+                    ? buttonWidth(tr, AmbianticaI18n.text("gui.ambiantica.bug.clear_fixed", "Delete fixed")) + 4 : 0);
+        }
+        String countLabel = confirming
+                ? AmbianticaI18n.tr("gui.ambiantica.confirm.bugs", "Reports to delete: %d", total)
+                : AmbianticaI18n.tr("gui.ambiantica.bug.count", "Reports: %d, open: %d", total, openCount);
+        ctx.drawText(tr, StudioUiContext.fit(tr, countLabel, Math.max(20, mw - 28 - headerButtonsW)),
+                mx + 14, curY + 6, confirming ? theme.textBright : theme.textMuted, false);
 
-        if (total > 0) {
-            int clearAllW = 68;
-            int clearFixW = 76;
-            drawModalBtn(ctx, tr, mx + mw - 14 - clearAllW, curY - 1, clearAllW, 17,
-                    AmbianticaI18n.text("gui.ambiantica.bug.clear_all", "Clear All"), null,
-                    mouseX, mouseY, mgr::clearAll);
+        if (confirming) {
+            // Cancel covers the whole "Delete all" button, so a double click never deletes
+            Text cancelTxt = AmbianticaI18n.text("gui.ambiantica.btn.cancel", "Cancel");
+            Text deleteTxt = AmbianticaI18n.text("gui.ambiantica.btn.delete", "Delete");
+            int cancelW = Math.max(clearAllW, buttonWidth(tr, cancelTxt));
+            int deleteW = buttonWidth(tr, deleteTxt);
+            drawModalBtn(ctx, tr, mx + mw - 18 - cancelW - deleteW, curY, deleteW, 20, deleteTxt, null,
+                    StudioUiContext.ButtonStyle.DANGER, mouseX, mouseY, () -> {
+                ui.pendingDelete = null;
+                mgr.clearAll();
+            });
+            drawModalBtn(ctx, tr, mx + mw - 14 - cancelW, curY, cancelW, 20, cancelTxt, null,
+                    StudioUiContext.ButtonStyle.NORMAL, mouseX, mouseY, () -> ui.pendingDelete = null);
+        } else if (total > 0) {
+            drawModalBtn(ctx, tr, mx + mw - 14 - clearAllW, curY, clearAllW, 20, clearAll, null,
+                    StudioUiContext.ButtonStyle.GHOST, mouseX, mouseY, () -> ui.pendingDelete = StudioUiContext.PENDING_BUGS);
             if (total > openCount) {
-                drawModalBtn(ctx, tr, mx + mw - 14 - clearAllW - 6 - clearFixW, curY - 1, clearFixW, 17,
-                        AmbianticaI18n.text("gui.ambiantica.bug.clear_fixed", "Clear Fixed"), null,
-                        mouseX, mouseY, mgr::clearFixed);
+                Text clearFixed = AmbianticaI18n.text("gui.ambiantica.bug.clear_fixed", "Delete fixed");
+                int clearFixW = buttonWidth(tr, clearFixed);
+                drawModalBtn(ctx, tr, mx + mw - 16 - clearAllW - clearFixW, curY, clearFixW, 20, clearFixed, null,
+                        StudioUiContext.ButtonStyle.GHOST, mouseX, mouseY, mgr::clearFixed);
             }
         }
 
         // Scrollable Bug List
-        int viewTop = curY + 20;
-        int viewBottom = my + mh - 42;
+        int viewTop = curY + (dense ? 21 : 24);
+        int viewBottom = my + mh - (dense ? 30 : 42);
         int viewH = Math.max(40, viewBottom - viewTop);
         int rowStride = 48;
         int totalH = Math.max(viewH, bugs.size() * rowStride + 8);
         ui.maxDebugModalScroll = Math.max(0.0, bugs.isEmpty() ? 0.0 : (bugs.size() * rowStride + 8 - viewH));
         ui.debugModalScrollY = Math.max(0.0, Math.min(ui.maxDebugModalScroll, ui.debugModalScrollY));
 
-        DrawUtils.fillRoundedRect(ctx, mx + 14, viewTop, mw - 28, viewH, 5, theme.fieldBg);
-        DrawUtils.strokeRoundedRect(ctx, mx + 14, viewTop, mw - 28, viewH, 5, 1.0f, theme.borderColor);
-        ctx.enableScissor(mx + 14, viewTop, mx + mw - 14, viewBottom);
+        drawListFrame(ctx, mx + 14, viewTop, mw - 28, viewH, theme);
+        DrawUtils.pushClip(ctx, mx + 14, viewTop, mx + mw - 14, viewBottom);
 
         if (bugs.isEmpty()) {
-            String emptyHint = AmbianticaI18n.tr("gui.ambiantica.bug.empty",
-                    "No bugs logged yet. Fill fields above and click '+ Add Bug', then export .json or .txt.");
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(emptyHint, mw - 52)),
-                    mx + 24, viewTop + 14, theme.textMuted, false);
+            ctx.drawText(tr, StudioUiContext.fit(tr, AmbianticaI18n.text("gui.ambiantica.bug.empty", "No report yet"), mw - 52),
+                    mx + 24, viewTop + 12, theme.textMuted, false);
         } else {
             int rowY = viewTop + 5 - (int) ui.debugModalScrollY;
             for (int i = bugs.size() - 1; i >= 0; i--) {
                 BugReportManager.BugEntry entry = bugs.get(i);
                 if (rowY + 44 >= viewTop && rowY <= viewBottom) {
                     boolean fixed = entry.status == BugReportManager.BugStatus.FIXED;
-                    int cardBg = fixed ? DrawUtils.blendArgb(theme.cardBg, 0xFF1A3A28, 0.35f) : theme.cardBg;
-                    int cardBorder = fixed ? theme.accentSuccess : switch (entry.severity) {
-                        case HIGH -> theme.accentDanger;
-                        case MEDIUM -> theme.accentWarning;
-                        case LOW -> theme.borderColor;
-                    };
-                    DrawUtils.fillRoundedRect(ctx, mx + 20, rowY, mw - 42, 44, 4, cardBg);
-                    DrawUtils.strokeRoundedRect(ctx, mx + 20, rowY, mw - 42, 44, 4, 1.0f, cardBorder);
-
-                    String line1 = "[" + entry.id + "] [" + entry.severity.getLabel() + "] ["
-                            + entry.category.getLabel() + "] " + entry.title;
-                    ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(line1, mw - 140)),
-                            mx + 27, rowY + 5, fixed ? theme.textMuted : theme.textBright, false);
-
-                    String descOneLine = (entry.description == null || entry.description.isBlank())
-                            ? "(No extra description)"
-                            : entry.description.replace('\n', ' ');
-                    ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(descOneLine, mw - 140)),
-                            mx + 27, rowY + 18, theme.textPrimary, false);
-
-                    StringBuilder meta = new StringBuilder();
-                    meta.append(entry.projectName != null ? entry.projectName : "Untitled");
-                    if (entry.selectedNode != null) {
-                        meta.append(" | node: ").append(entry.selectedNode.typeId());
+                    int textX = mx + 34;
+                    if (rowY > viewTop + 5) {
+                        ctx.fill(mx + 22, rowY - 2, mx + mw - 22, rowY - 1, theme.borderColor);
                     }
+                    DrawUtils.drawCircle(ctx, mx + 25.0f, rowY + 10.0f, 2.5f, fixed ? theme.buttonHover : severityColor(entry.severity, theme));
+
+                    Text status = fixed
+                            ? AmbianticaI18n.text("gui.ambiantica.bug.fixed", "Fixed")
+                            : AmbianticaI18n.text("gui.ambiantica.bug.open", "Open");
+                    int statusW = buttonWidth(tr, status);
+                    int textW = mw - 90 - statusW;
+                    ctx.drawText(tr, StudioUiContext.fit(tr, entry.title, textW), textX, rowY + 6,
+                            fixed ? theme.textMuted : theme.textBright, false);
+
+                    StringBuilder meta = new StringBuilder(entry.id)
+                            .append(SEP).append(entry.category.getLabel())
+                            .append(SEP).append(entry.projectName != null ? entry.projectName : "Untitled");
+                    if (entry.selectedNode != null) meta.append(SEP).append(entry.selectedNode.typeId());
                     if (entry.compiler != null && entry.compiler.compiled() && !entry.compiler.success()) {
-                        meta.append(" | compileERR");
+                        meta.append(SEP).append(AmbianticaI18n.tr("gui.ambiantica.bug.compile_fail", "compilation failed"));
                     }
                     if (entry.iris != null && entry.iris.reloadAttempted()) {
-                        meta.append(entry.iris.pipelineOk() ? " | IrisOK" : " | IrisERR");
+                        meta.append(SEP).append(entry.iris.pipelineOk()
+                                ? AmbianticaI18n.tr("gui.ambiantica.bug.iris_ok", "Iris active")
+                                : AmbianticaI18n.tr("gui.ambiantica.bug.iris_err", "Iris inactive"));
                     }
-                    if (entry.graphHash != null) {
-                        meta.append(" | snap:").append(entry.graphHash);
+                    if (entry.graphHash != null) meta.append(SEP).append(entry.graphHash);
+                    ctx.drawText(tr, StudioUiContext.fit(tr, meta.toString(), textW), textX, rowY + 18, theme.textMuted, false);
+                    if (entry.description != null && !entry.description.isBlank()) {
+                        ctx.drawText(tr, StudioUiContext.fit(tr, entry.description.replace('\n', ' '), textW),
+                                textX, rowY + 30, fixed ? theme.textMuted : theme.textPrimary, false);
                     }
-                    ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(meta.toString(), mw - 140)),
-                            mx + 27, rowY + 31, theme.textMuted, false);
 
                     final String targetId = entry.id;
-                    drawClippedTintedModalBtn(ctx, tr, mx + mw - 102, rowY + 11, 52, 20,
-                            AmbianticaI18n.cachedLiteral(fixed ? "FIXED" : "OPEN"), null,
-                            fixed ? 0xFF1F4C34 : theme.buttonBg,
-                            fixed ? theme.accentSuccess : theme.borderColor,
-                            fixed ? 0xFFFFFFFF : theme.textPrimary,
+                    drawClippedModalBtn(ctx, tr, mx + mw - 48 - statusW, rowY + 11, statusW, 20, status, null,
+                            fixed ? StudioUiContext.ButtonStyle.GHOST : StudioUiContext.ButtonStyle.NORMAL,
                             viewTop, viewBottom, mouseX, mouseY, () -> mgr.toggleStatus(targetId));
-                    drawClippedModalBtn(ctx, tr, mx + mw - 45, rowY + 11, 20, 20,
-                            null, DrawUtils.Icon.CLOSE, viewTop, viewBottom, mouseX, mouseY,
+                    drawClippedModalBtn(ctx, tr, mx + mw - 44, rowY + 11, 20, 20, null, DrawUtils.Icon.CLOSE,
+                            StudioUiContext.ButtonStyle.GHOST, viewTop, viewBottom, mouseX, mouseY,
                             () -> mgr.deleteBug(targetId));
                 }
                 rowY += rowStride;
             }
         }
-        ctx.disableScissor();
+        DrawUtils.popClip(ctx);
 
-        if (ui.maxDebugModalScroll > 0) {
-            int trackH = viewH - 6;
-            int thumbH = Math.max(16, (int) (trackH * (viewH / (double) totalH)));
-            int thumbY = viewTop + 3 + (int) ((ui.debugModalScrollY / ui.maxDebugModalScroll) * (trackH - thumbH));
-            DrawUtils.fillRoundedRect(ctx, mx + mw - 19, thumbY, 4, thumbH, 2, theme.accentHighlight);
+        StudioUiContext.drawScrollThumb(ctx, mx + mw - 18, viewTop + 3, viewH - 6, viewH, totalH,
+                ui.debugModalScrollY, ui.maxDebugModalScroll);
+
+        // Bottom export bar
+        int botY = my + mh - (dense ? 26 : 32);
+        Text copy = AmbianticaI18n.text("gui.ambiantica.bug.copy_report", "Copy report");
+        Text json = AmbianticaI18n.text("gui.ambiantica.bug.export_json", "Export .json");
+        Text plain = AmbianticaI18n.text("gui.ambiantica.bug.export_txt", "Export .txt");
+        if (buttonWidth(tr, copy) + buttonWidth(tr, json) + buttonWidth(tr, plain) + 12 > mw - 28) {
+            copy = AmbianticaI18n.text("gui.ambiantica.btn.copy", "Copy");
         }
-
-        // Bottom Export Bar
-        int botY = my + mh - 32;
-        drawModalBtn(ctx, tr, mx + 14, botY, 86, 22,
-                AmbianticaI18n.text("gui.ambiantica.bug.copy_report", "Copy Text"), DrawUtils.Icon.CODE,
+        int copyW = buttonWidth(tr, copy);
+        int jsonW = buttonWidth(tr, json);
+        int txtW = buttonWidth(tr, plain);
+        drawModalBtn(ctx, tr, mx + 14, botY, copyW, 22, copy, null, StudioUiContext.ButtonStyle.NORMAL,
                 mouseX, mouseY, ui.screen::copyBugReportToClipboard);
 
         if (ui.lastBugExportNotice != null) {
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(tr.trimToWidth(ui.lastBugExportNotice, mw - 320)),
-                    mx + 108, botY + 7, theme.accentSuccess, false);
+            ctx.drawText(tr, StudioUiContext.fit(tr, ui.lastBugExportNotice, mw - 60 - copyW - jsonW - txtW),
+                    mx + 24 + copyW, botY + 7, theme.textMuted, false);
         }
-
-        int jsonW = 104;
-        int txtW = 94;
-        drawModalBtn(ctx, tr, mx + mw - 14 - jsonW - 6 - txtW, botY, txtW, 22,
-                AmbianticaI18n.text("gui.ambiantica.bug.export_txt", "Export .txt"), DrawUtils.Icon.SAVE,
+        drawModalBtn(ctx, tr, mx + mw - 20 - jsonW - txtW, botY, txtW, 22, plain, null, StudioUiContext.ButtonStyle.NORMAL,
                 mouseX, mouseY, () -> ui.screen.exportBugReport(false));
-        drawTintedModalBtn(ctx, tr, mx + mw - 14 - jsonW, botY, jsonW, 22,
-                AmbianticaI18n.text("gui.ambiantica.bug.export_json", "Export .json"), DrawUtils.Icon.SAVE,
-                theme.accentPrimary, theme.accentHighlight, 0xFFFFFFFF,
+        drawModalBtn(ctx, tr, mx + mw - 14 - jsonW, botY, jsonW, 22, json, null, StudioUiContext.ButtonStyle.NORMAL,
                 mouseX, mouseY, () -> ui.screen.exportBugReport(true));
+    }
+
+    private static final String SEP = "  \u00B7  ";
+
+    private static int severityColor(BugReportManager.BugSeverity severity, UITheme.StudioTheme theme) {
+        return switch (severity) {
+            case HIGH -> theme.accentDanger;
+            case MEDIUM -> theme.accentWarning;
+            case LOW -> theme.textMuted;
+        };
+    }
+
+    private int drawModalCheckbox(DrawContext ctx, TextRenderer tr, int x, int y, Text label, boolean checked,
+                                  int mouseX, int mouseY, UITheme.StudioTheme theme, Runnable action) {
+        int w = 18 + tr.getWidth(label);
+        boolean hov = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + 22;
+        DrawUtils.drawFlatCheckbox(ctx, x, y + 5, 12, checked, hov, theme);
+        ctx.drawText(tr, label, x + 18, y + 7, hov ? theme.textBright : theme.textPrimary, false);
+        ui.modalClicks.add(x, y, w, 22, action);
+        return w + 14;
     }
 
     void renderPresetDropdown(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int screenH) {
         ui.dropdownClicks.reset();
         UITheme.StudioTheme theme = UITheme.current();
-        int dropX = 140;
+        int dropX = ui.presetAnchorX;
         int dropY = ui.topBarHeight + 4;
         int dropW = 256;
 
@@ -1185,9 +1218,7 @@ final class StudioModalsView {
         int totalItems = presets.size() + (userPresets.isEmpty() ? 0 : userPresets.size() + 1);
         int maxH = Math.min(screenH - ui.topBarHeight - 24, totalItems * 25 + 12);
 
-        DrawUtils.fillShadow(ctx, dropX, dropY, dropW, maxH, 6, 4);
-        DrawUtils.fillRoundedRect(ctx, dropX, dropY, dropW, maxH, 6, theme.panelBg);
-        DrawUtils.strokeRoundedRect(ctx, dropX, dropY, dropW, maxH, 6, 1.0f, theme.borderColor);
+        StudioUiContext.drawSurface(ctx, dropX, dropY, dropW, maxH, theme);
 
         int contentH = totalItems * 25 + 12;
         ui.maxPresetDropdownScroll = Math.max(0.0, contentH - maxH);
@@ -1195,12 +1226,12 @@ final class StudioModalsView {
 
         int clipTop = dropY + 2;
         int clipBot = dropY + maxH - 2;
-        ctx.enableScissor(dropX, clipTop, dropX + dropW, clipBot);
+        DrawUtils.pushClip(ctx, dropX, clipTop, dropX + dropW, clipBot);
         int curY = dropY + 6 - (int) ui.presetDropdownScrollY;
         for (PresetLibrary.Preset p : presets) {
             boolean inBounds = curY + 23 >= clipTop && curY <= clipBot;
             boolean hov = inBounds && mouseX >= dropX + 6 && mouseX <= dropX + dropW - 6 && mouseY >= curY && mouseY < curY + 23;
-            if (hov) DrawUtils.fillRoundedRect(ctx, dropX + 6, curY, dropW - 12, 23, 3, theme.buttonHover);
+            if (hov) DrawUtils.fillRoundedRect(ctx, dropX + 5, curY, dropW - 10, 23, UITheme.controlCornerRadius(), theme.buttonBg);
             ctx.drawText(tr, AmbianticaI18n.cachedLiteral(p.name()), dropX + 12, curY + 7,
                     hov ? theme.textBright : theme.textPrimary, false);
             if (inBounds) {
@@ -1213,15 +1244,15 @@ final class StudioModalsView {
             curY += 25;
         }
         if (!userPresets.isEmpty()) {
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral("-- User Presets --"), dropX + 12, curY + 7, theme.textMuted, false);
+            ctx.fill(dropX + 1, curY + 1, dropX + dropW - 1, curY + 2, theme.borderColor);
+            ctx.drawText(tr, AmbianticaI18n.text("gui.ambiantica.presets.user", "My presets"), dropX + 12, curY + 10, theme.textMuted, false);
             curY += 25;
             for (String up : userPresets) {
                 boolean inBounds = curY + 23 >= clipTop && curY <= clipBot;
                 boolean hov = inBounds && mouseX >= dropX + 6 && mouseX <= dropX + dropW - 6 && mouseY >= curY && mouseY < curY + 23;
-                if (hov) DrawUtils.fillRoundedRect(ctx, dropX + 6, curY, dropW - 12, 23, 3, theme.buttonHover);
-                DrawUtils.drawIcon(ctx, DrawUtils.Icon.STAR, dropX + 10.0f, curY + 7.0f, 8.0f, theme.accentSuccess);
-                ctx.drawText(tr, AmbianticaI18n.cachedLiteral(up), dropX + 22, curY + 7,
-                        hov ? theme.textBright : theme.accentSuccess, false);
+                if (hov) DrawUtils.fillRoundedRect(ctx, dropX + 5, curY, dropW - 10, 23, UITheme.controlCornerRadius(), theme.buttonBg);
+                ctx.drawText(tr, StudioUiContext.fit(tr, up, dropW - 24), dropX + 12, curY + 7,
+                        hov ? theme.textBright : theme.textPrimary, false);
                 if (inBounds) {
                     int y0 = Math.max(clipTop, curY), y1 = Math.min(clipBot, curY + 23);
                     ui.dropdownClicks.add(dropX + 6, y0, dropW - 12, y1 - y0, () -> {
@@ -1238,7 +1269,9 @@ final class StudioModalsView {
                 curY += 25;
             }
         }
-        ctx.disableScissor();
+        DrawUtils.popClip(ctx);
+        StudioUiContext.drawScrollThumb(ctx, dropX + dropW - 4, dropY + 4, maxH - 8, maxH, contentH,
+                ui.presetDropdownScrollY, ui.maxPresetDropdownScroll);
     }
 
     void renderOptionDropdown(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int screenW, int screenH) {
@@ -1270,12 +1303,10 @@ final class StudioModalsView {
             }
         }
 
-        DrawUtils.fillShadow(ctx, dropX, dropY, dropW, maxH, 6, 4);
-        DrawUtils.fillRoundedRect(ctx, dropX, dropY, dropW, maxH, 6, theme.panelBg);
-        DrawUtils.strokeRoundedRect(ctx, dropX, dropY, dropW, maxH, 6, 1.0f, theme.borderColor);
+        StudioUiContext.drawSurface(ctx, dropX, dropY, dropW, maxH, theme);
 
         String currentVal = ui.dropdownNode.getProperty(ui.dropdownPropKey, ui.dropdownValues[0]);
-        ctx.enableScissor(dropX, dropY + 2, dropX + dropW, dropY + maxH - 2);
+        DrawUtils.pushClip(ctx, dropX, dropY + 2, dropX + dropW, dropY + maxH - 2);
         int curY = dropY + 4 - (int) ui.optionDropdownScrollY;
         for (int i = 0; i < ui.dropdownValues.length; i++) {
             String val = ui.dropdownValues[i];
@@ -1284,18 +1315,14 @@ final class StudioModalsView {
             boolean inBounds = curY + itemH >= dropY + 2 && curY <= dropY + maxH - 2;
             boolean hov = inBounds && mouseX >= dropX + 4 && mouseX <= dropX + dropW - 4
                     && mouseY >= curY && mouseY < curY + itemH;
-            if (active) {
-                DrawUtils.fillRoundedRect(ctx, dropX + 4, curY, dropW - 8, itemH - 1, 3,
-                        (0x44 << 24) | (theme.accentPrimary & 0x00FFFFFF));
-            } else if (hov) {
-                DrawUtils.fillRoundedRect(ctx, dropX + 4, curY, dropW - 8, itemH - 1, 3, theme.buttonHover);
+            if (hov) {
+                DrawUtils.fillRoundedRect(ctx, dropX + 4, curY, dropW - 8, itemH - 1, UITheme.controlCornerRadius(), theme.buttonBg);
             }
             if (active) {
-                DrawUtils.drawIcon(ctx, DrawUtils.Icon.CHECK, dropX + 8.0f, curY + 6.5f, 8.5f, theme.accentHighlight);
+                DrawUtils.drawIcon(ctx, DrawUtils.Icon.CHECK, dropX + 8.0f, curY + 6.5f, 8.0f, theme.textBright);
             }
-            String shown = tr.trimToWidth(lbl, dropW - 26);
-            int textCol = active ? theme.textBright : (hov ? theme.textBright : theme.textPrimary);
-            ctx.drawText(tr, AmbianticaI18n.cachedLiteral(shown), dropX + 20, curY + 7, textCol, false);
+            ctx.drawText(tr, StudioUiContext.fit(tr, lbl, dropW - 28), dropX + 21, curY + 7,
+                    active || hov ? theme.textBright : theme.textPrimary, false);
 
             if (inBounds) {
                 final Node targetNode = ui.dropdownNode;
@@ -1311,14 +1338,10 @@ final class StudioModalsView {
             }
             curY += itemH;
         }
-        ctx.disableScissor();
+        DrawUtils.popClip(ctx);
 
-        if (ui.maxOptionDropdownScroll > 0) {
-            int trackH = maxH - 8;
-            int thumbH = Math.max(14, (int) (trackH * (maxH / (double) contentH)));
-            int thumbY = dropY + 4 + (int) ((ui.optionDropdownScrollY / ui.maxOptionDropdownScroll) * (trackH - thumbH));
-            DrawUtils.fillRoundedRect(ctx, dropX + dropW - 5, thumbY, 3, thumbH, 1, theme.accentHighlight);
-        }
+        StudioUiContext.drawScrollThumb(ctx, dropX + dropW - 4, dropY + 4, maxH - 8, maxH, contentH,
+                ui.optionDropdownScrollY, ui.maxOptionDropdownScroll);
     }
 
     void renderStatusToast(DrawContext ctx, TextRenderer tr, int screenW, int screenH) {
@@ -1339,79 +1362,61 @@ final class StudioModalsView {
             if (alpha <= 0.02f) return;
 
             UITheme.StudioTheme theme = UITheme.current();
-            int toastW = tr.getWidth(ui.statusToastText) + 34;
-            int tx = (screenW - toastW) / 2;
-            int ty = screenH - 38 + Math.round(slideOffset);
-            int cr = Math.max(6, UITheme.panelCornerRadius() + 4);
-            DrawUtils.fillShadow(ctx, tx, ty, toastW, 24, cr, 3);
-            DrawUtils.fillRoundedRect(ctx, tx, ty, toastW, 24, cr,
-                    DrawUtils.scaleAlpha((UITheme.effectivePanelBg(theme) & 0x00FFFFFF) | 0xF2000000, alpha));
-            DrawUtils.strokeRoundedRect(ctx, tx, ty, toastW, 24, cr, 1.0f, DrawUtils.scaleAlpha(ui.statusColor, alpha));
-            DrawUtils.drawCircle(ctx, tx + 12.0f, ty + 11.5f, 3.0f, DrawUtils.scaleAlpha(ui.statusColor, alpha));
-            ctx.drawText(tr, ui.statusToastText, tx + 21, ty + 7, DrawUtils.scaleAlpha(theme.textBright, alpha), false);
-
-            // Subtle progress bar along toast bottom
-            float remain = Math.max(0.0f, 1.0f - (elapsed / 5000.0f));
-            int barW = Math.round((toastW - 20) * remain);
-            if (barW > 2) {
-                ctx.fill(tx + 10, ty + 21, tx + 10 + barW, ty + 22, DrawUtils.scaleAlpha(ui.statusColor, alpha * 0.7f));
-            }
+            boolean modal = ui.isSettingsModalOpen || ui.isProjectModalOpen || ui.isExportModalOpen || ui.isGlslModalOpen || ui.isDebugModalOpen;
+            // Above the shortcut bar on the canvas, or above the minimap when too wide; at the top when a dialog is open, clear of its buttons.
+            int canvasX = ui.getLeftWidth() + 12;
+            int maxW = modal ? screenW - 96 : Math.max(160, screenW - ui.getRightWidth() - canvasX - 12);
+            Text shown = StudioUiContext.fit(tr, ui.statusToastText, maxW - 28);
+            int toastW = tr.getWidth(shown) + 28;
+            int tx = modal ? (screenW - toastW) / 2 : canvasX;
+            boolean overMinimap = !modal && ProjectManager.getInstance().isShowMinimap() && tx + toastW > screenW - ui.getRightWidth() - 148;
+            int ty = modal ? 8 - Math.round(slideOffset) : screenH - (overMinimap ? 122 : 58) + Math.round(slideOffset);
+            int cr = UITheme.controlCornerRadius();
+            DrawUtils.fillRoundedRect(ctx, tx, ty, toastW, 22, cr, DrawUtils.scaleAlpha(0xFF000000 | theme.cardBg, alpha));
+            DrawUtils.strokeRoundedRect(ctx, tx, ty, toastW, 22, cr, 1.0f, DrawUtils.scaleAlpha(theme.buttonHover, alpha));
+            DrawUtils.drawCircle(ctx, tx + 10.0f, ty + 11.0f, 2.5f, DrawUtils.scaleAlpha(ui.statusColor, alpha));
+            ctx.drawText(tr, shown, tx + 19, ty + 7, DrawUtils.scaleAlpha(theme.textPrimary, alpha), false);
         }
     }
 
+    private static final int MODAL_HEADER_H = 32;
+
     private void drawModalShell(DrawContext ctx, TextRenderer tr, int mx, int my, int mw, int mh,
-                                DrawUtils.Icon icon, Text title, Runnable onClose,
+                                Text title, Runnable onClose,
                                 int mouseX, int mouseY, int screenW, int screenH, UITheme.StudioTheme theme) {
-        int pr = UITheme.panelCornerRadius() + 2;
-        int effHighlight = UITheme.effectiveAccentHighlight(theme);
-        ctx.fill(0, 0, screenW, screenH, 0xAA080A0F);
-        DrawUtils.fillShadow(ctx, mx, my, mw, mh, pr, 5);
-        DrawUtils.fillRoundedRect(ctx, mx, my, mw, mh, pr, UITheme.effectivePanelBg(theme));
-        DrawUtils.fillRoundedTopRect(ctx, mx, my, mw, 31, pr, theme.panelHeaderBg);
-        ctx.fill(mx + 1, my + 30, mx + mw - 1, my + 31, theme.borderColor);
-        DrawUtils.strokeRoundedRect(ctx, mx, my, mw, mh, pr, 1.0f, theme.borderColor);
-        if (icon != null) {
-            DrawUtils.drawIcon(ctx, icon, mx + 12.0f, my + 10.5f, 10.0f, effHighlight);
-        }
-        ctx.drawText(tr, title, mx + (icon != null ? 27 : 14), my + 11, theme.textBright, false);
-        drawModalBtn(ctx, tr, mx + mw - 76, my + 5, 66, 21,
-                AmbianticaI18n.text("gui.ambiantica.btn.close", "Close"), DrawUtils.Icon.CLOSE, mouseX, mouseY, onClose);
+        ctx.fill(0, 0, screenW, screenH, 0x8C000000);
+        StudioUiContext.drawSurface(ctx, mx, my, mw, mh, theme);
+        ctx.drawText(tr, title, mx + 14, my + 12, theme.textBright, false);
+        ctx.fill(mx + 1, my + MODAL_HEADER_H - 1, mx + mw - 1, my + MODAL_HEADER_H, theme.borderColor);
+        drawModalBtn(ctx, tr, mx + mw - 28, my + 6, 20, 20, null, DrawUtils.Icon.CLOSE,
+                StudioUiContext.ButtonStyle.GHOST, mouseX, mouseY, onClose);
     }
 
     private void drawModalBtn(DrawContext ctx, TextRenderer tr, int x, int y, int bw, int bh,
-                              Text label, DrawUtils.Icon icon, int mouseX, int mouseY, Runnable action) {
-        UITheme.StudioTheme theme = UITheme.current();
+                              Text label, DrawUtils.Icon icon, StudioUiContext.ButtonStyle style,
+                              int mouseX, int mouseY, Runnable action) {
         String key = "mbtn_" + (label != null ? label.getString() : (icon != null ? icon.name() : "")) + "_" + x;
-        StudioUiContext.drawFlatButton(ctx, tr, x, y, bw, bh, label, icon, theme.buttonBg, theme.borderColor, theme.textPrimary,
-                mouseX, mouseY, true, ui.animator, key);
-        ui.modalClicks.add(x, y, bw, bh, action);
-    }
-
-    private void drawTintedModalBtn(DrawContext ctx, TextRenderer tr, int x, int y, int bw, int bh,
-                                    Text label, DrawUtils.Icon icon, int bg, int border, int textCol,
-                                    int mouseX, int mouseY, Runnable action) {
-        String key = "mtbtn_" + (label != null ? label.getString() : (icon != null ? icon.name() : "")) + "_" + x;
-        StudioUiContext.drawFlatButton(ctx, tr, x, y, bw, bh, label, icon, bg, border, textCol,
-                mouseX, mouseY, true, ui.animator, key);
+        StudioUiContext.drawButton(ctx, tr, x, y, bw, bh, label, icon, style, false, mouseX, mouseY, true, ui.animator, key);
         ui.modalClicks.add(x, y, bw, bh, action);
     }
 
     private void drawClippedModalBtn(DrawContext ctx, TextRenderer tr, int x, int y, int bw, int bh,
-                                     Text label, DrawUtils.Icon icon, int clipTop, int clipBottom,
-                                     int mouseX, int mouseY, Runnable action) {
-        UITheme.StudioTheme theme = UITheme.current();
-        drawClippedTintedModalBtn(ctx, tr, x, y, bw, bh, label, icon, theme.buttonBg, theme.borderColor, theme.textPrimary,
-                clipTop, clipBottom, mouseX, mouseY, action);
-    }
-
-    private void drawClippedTintedModalBtn(DrawContext ctx, TextRenderer tr, int x, int y, int bw, int bh,
-                                           Text label, DrawUtils.Icon icon, int bg, int border, int textCol,
-                                           int clipTop, int clipBottom, int mouseX, int mouseY, Runnable action) {
+                                     Text label, DrawUtils.Icon icon, StudioUiContext.ButtonStyle style,
+                                     int clipTop, int clipBottom, int mouseX, int mouseY, Runnable action) {
         boolean inClip = y + bh >= clipTop && y <= clipBottom;
-        StudioUiContext.drawFlatButton(ctx, tr, x, y, bw, bh, label, icon, bg, border, textCol, mouseX, mouseY, inClip);
+        StudioUiContext.drawButton(ctx, tr, x, y, bw, bh, label, icon, style, false, mouseX, mouseY,
+                inClip && mouseY >= clipTop && mouseY < clipBottom, null, null);
         if (inClip) {
             int y0 = Math.max(clipTop, y), y1 = Math.min(clipBottom, y + bh);
             ui.modalClicks.add(x, y0, bw, y1 - y0, action);
         }
+    }
+
+    private void drawListFrame(DrawContext ctx, int x, int y, int w, int h, UITheme.StudioTheme theme) {
+        DrawUtils.fillRoundedRect(ctx, x, y, w, h, UITheme.controlCornerRadius(), theme.fieldBg);
+    }
+
+    private static int buttonWidth(TextRenderer tr, Text label) {
+        return tr.getWidth(label) + 20;
     }
 }

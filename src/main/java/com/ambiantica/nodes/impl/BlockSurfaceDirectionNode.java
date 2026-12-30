@@ -1,13 +1,15 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
+import com.ambiantica.core.compiler.ShaderFeature;
 import com.ambiantica.core.graph.Node;
 import com.ambiantica.core.graph.NodeCategory;
 import com.ambiantica.core.graph.PinType;
 
 /**
  * Detects the 3D orientation of block faces (Top faces, Vertical walls, Ceilings)
- * by reconstructing the surface normal in world-space from the depth buffer.
+ * from the world-space surface normal stored in the G-buffer.
  *
  * Allows applying effects exclusively to the top of blocks (snow, moss, gold glow)
  * or to vertical cliff/wall faces!
@@ -34,13 +36,13 @@ public class BlockSurfaceDirectionNode extends Node {
         String sideTint = ctx.getInputExpression(this, "sideTint");
         String topThresh = ctx.getInputExpression(this, "topThreshold");
 
-        ctx.requireFunction(NodeGlslUtil.edgeAwareViewNormalFn("reconstructBlockViewN"));
+        // Depth-derived normals break on block edges, foliage and distant faces, cutting the mask into pieces
+        ctx.requireFeature(ShaderFeature.GBUFFERS_TERRAIN);
+        ctx.requireFunction(NodeGlslUtil.gbufferWorldNormalFn("blockGbufferNormal"));
         ctx.requireFunction("""
                 vec3 reconstructBlockNormal(vec2 coord, float depth) {
-                    if (depth >= 0.999995) return vec3(0.0, 0.0, 0.0);
-                    vec3 viewN = reconstructBlockViewN(coord, depth);
-                    vec3 worldNormal = mat3(gbufferModelViewInverse) * viewN;
-                    return (dot(worldNormal, worldNormal) > 1e-8) ? normalize(worldNormal) : vec3(0.0, 1.0, 0.0);
+                    if (depth >= 0.999995 || depth < 0.563) return vec3(0.0, 0.0, 0.0);
+                    return blockGbufferNormal(coord);
                 }
                 """);
 
@@ -51,9 +53,9 @@ public class BlockSurfaceDirectionNode extends Node {
         String varOut = "res_dir_" + idSan;
 
         ctx.addStatement("float " + varNorm + "_d = texture2D(depthtex0, uv).r;");
-        ctx.addStatement("float " + varNorm + "_isSurf = step(" + varNorm + "_d, 0.999995);");
+        ctx.addStatement("float " + varNorm + "_isSurf = step(" + varNorm + "_d, 0.999995) * step(0.563, " + varNorm + "_d);");
         ctx.addStatement("vec3 " + varNorm + " = reconstructBlockNormal(uv, " + varNorm + "_d);");
-        ctx.addStatement("float " + varTop + " = clamp(step(" + topThresh + ", " + varNorm + ".y), 0.0, 1.0) * " + varNorm + "_isSurf;");
+        ctx.addStatement("float " + varTop + " = smoothstep(min(" + topThresh + ", 0.98) - 0.05, min(" + topThresh + ", 0.98) + 0.01, " + varNorm + ".y) * " + varNorm + "_isSurf;");
         ctx.addStatement("float " + varSide + " = clamp(1.0 - abs(" + varNorm + ".y), 0.0, 1.0) * " + varNorm + "_isSurf;");
         ctx.addStatement("vec3 " + varOut + "_rgb = mix(mix((" + col + ").rgb, (" + sideTint + ").rgb * (" + col + ").rgb, " + varSide + "), (" + topTint + ").rgb * (" + col + ").rgb, " + varTop + ");");
         ctx.addStatement("vec4 " + varOut + " = vec4(" + varOut + "_rgb, (" + col + ").a);");

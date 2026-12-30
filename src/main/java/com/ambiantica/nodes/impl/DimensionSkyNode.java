@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
@@ -73,62 +74,107 @@ public class DimensionSkyNode extends Node {
         ctx.requireFunction(NodeGlslUtil.reconstructViewPosFn("dimViewPos"));
 
         ctx.requireFunction("""
-                float dimHash21(vec2 p) {
-                    p = fract(p * vec2(123.34, 456.21));
-                    p += dot(p, p + 45.32);
-                    return fract(p.x * p.y);
+                // All patterns are functions of the 3D view direction: polar coordinates left a hard seam at +-PI
+                float dimHash31(vec3 p) {
+                    p = fract(p * 0.1031);
+                    p += dot(p, p.zyx + 31.32);
+                    return fract((p.x + p.y) * p.z);
                 }
-                float dimNoise(vec2 p) {
-                    vec2 i = floor(p);
-                    vec2 f = fract(p);
-                    vec2 u = f * f * (3.0 - 2.0 * f);
-                    return mix(mix(dimHash21(i), dimHash21(i + vec2(1.0, 0.0)), u.x),
-                               mix(dimHash21(i + vec2(0.0, 1.0)), dimHash21(i + vec2(1.0, 1.0)), u.x), u.y);
+                float dimNoise(vec3 p) {
+                    vec3 i = floor(p);
+                    vec3 f = fract(p);
+                    vec3 u = f * f * (3.0 - 2.0 * f);
+                    vec2 e = vec2(0.0, 1.0);
+                    return mix(mix(mix(dimHash31(i + e.xxx), dimHash31(i + e.yxx), u.x),
+                                   mix(dimHash31(i + e.xyx), dimHash31(i + e.yyx), u.x), u.y),
+                               mix(mix(dimHash31(i + e.xxy), dimHash31(i + e.yxy), u.x),
+                                   mix(dimHash31(i + e.xyy), dimHash31(i + e.yyy), u.x), u.y), u.z);
+                }
+                float dimFbm(vec3 p) {
+                    float sum = 0.0;
+                    float amp = 0.5;
+                    for (int i = 0; i < 4; i++) {
+                        sum += dimNoise(p) * amp;
+                        p = p.yzx * 2.03 + vec3(17.1, 9.2, 5.7);
+                        amp *= 0.5;
+                    }
+                    return sum / 0.9375;
+                }
+                float dimStars(vec3 dir, float scale, float rarity) {
+                    vec3 p = dir * scale;
+                    vec3 id = floor(p);
+                    float h = dimHash31(id + 40.0);
+                    if (h < rarity) return 0.0;
+                    vec3 jitter = (vec3(dimHash31(id + 71.0), dimHash31(id + 113.0), dimHash31(id + 157.0)) - 0.5) * 0.5;
+                    float glow = smoothstep(0.22, 0.0, length(fract(p) - 0.5 - jitter));
+                    return glow * glow * (0.7 + 0.3 * sin(frameTimeCounter * 1.7 + h * 900.0));
+                }
+                vec3 evalEndSky(vec3 dir, vec3 endA, vec3 endB, int endMode) {
+                    // Spin around the vertical axis, twisted by elevation: arms wind up towards the zenith
+                    float spin = dir.y * 3.2 + frameTimeCounter * 0.025;
+                    float cs = cos(spin);
+                    float sn = sin(spin);
+                    vec3 q = vec3(cs * dir.x - sn * dir.z, dir.y, sn * dir.x + cs * dir.z);
+                    vec3 warp = vec3(dimFbm(q * 2.4 + 3.1), dimFbm(q * 2.4 + 11.7), dimFbm(q * 2.4 + 23.5)) - 0.5;
+                    float cloud = smoothstep(0.32, 0.78, dimFbm(q * vec3(2.6, 3.8, 2.6) + warp * 1.8));
+                    float wisps = smoothstep(0.50, 0.85, dimFbm(q * 5.2 - warp * 2.2));
+                    vec3 sky = vec3(0.018, 0.010, 0.045) + endA * (0.18 + cloud * 0.95);
+                    sky += dimStars(dir, 70.0, 0.955) * mix(vec3(1.0), endB, 0.5) * 0.9;
+                    sky += dimStars(dir, 130.0, 0.965) * vec3(0.55);
+
+                    if (endMode == 0) {
+                        // Arms fade at the poles, where the azimuth is undefined
+                        float pole = smoothstep(0.02, 0.45, length(dir.xz));
+                        float arms = pow(0.5 + 0.5 * sin(atan(q.z, q.x) * 3.0 + warp.x * 5.0), 3.0) * pole;
+                        float eye = exp(-(1.0 - clamp(dir.y, 0.0, 1.0)) * 9.0);
+                        sky += endB * (arms * (0.12 + cloud * 0.55) * smoothstep(-0.35, 0.35, dir.y) + eye * 0.9);
+                        sky += mix(endA, endB, 0.5) * wisps * 0.35;
+                    } else if (endMode == 1) {
+                        sky += endB * (wisps * 0.60 + cloud * 0.15);
+                        sky += vec3(0.75, 0.18, 0.55) * smoothstep(0.55, 0.85, dimFbm(q * 3.1 + 50.0)) * 0.35;
+                    } else {
+                        vec3 bhDir = normalize(vec3(0.45, 0.58, -0.68));
+                        float dAng = acos(clamp(dot(dir, bhDir), -0.99999, 0.99999));
+                        vec3 side = normalize(cross(bhDir, vec3(0.0, 1.0, 0.0)));
+                        vec3 up = cross(side, bhDir);
+                        vec2 disc = vec2(dot(dir, side), dot(dir, up) * 4.5);
+                        float ring = exp(-abs(length(disc) - 0.30) * 14.0) * step(0.0, dot(dir, bhDir));
+                        float halo = exp(-abs(dAng - 0.125) * 42.0) * 1.6 + exp(-max(dAng - 0.12, 0.0) * 7.0) * 0.35;
+                        float core = smoothstep(0.125, 0.105, dAng);
+                        sky = sky * (1.0 - core) + endB * halo * (1.0 - core);
+                        sky += mix(endB, vec3(1.0, 0.72, 0.42), 0.55) * ring * (0.6 + 0.8 * wisps) * (1.0 - core * step(disc.y, 0.0));
+                    }
+                    return sky;
                 }
                 vec3 evalDimensionAtmosphere(vec2 coord, float depth, vec3 baseRgb, vec3 netherCol, vec3 endA, vec3 endB,
                                              float netherMix, float endInt, int endMode, out float outMask) {
+                    outMask = 0.0;
                     bool isNether = (biome_category == 16);
                     bool isEnd = (biome_category == 8);
-                    if (!isNether && !isEnd) {
-                        outMask = 0.0;
-                        return baseRgb;
-                    }
-                    vec3 vp = dimViewPos(coord, min(depth, 0.99999));
-                    vec3 dirRaw = mat3(gbufferModelViewInverse) * vp;
-                    vec3 dirW = (dot(dirRaw, dirRaw) > 1e-6) ? normalize(dirRaw) : vec3(0.0, 1.0, 0.0);
-                    float dist = length(vp);
+                    if ((!isNether && !isEnd) || depth < 0.563) return baseRgb;
+
+                    bool isSky = depth >= 0.999995;
+                    vec3 vp = dimViewPos(coord, isSky ? 0.99 : depth);
+                    vec3 dirW = normalize(mat3(gbufferModelViewInverse) * vp);
+                    float dist = isSky ? max(far, 64.0) : length(vp);
                     if (isNether) {
-                        float fog = (depth >= 0.999995) ? 0.85 : (1.0 - exp(-max(dist - 14.0, 0.0) * 0.016));
-                        float m = clamp(fog * clamp(netherMix, 0.0, 1.5), 0.0, 0.88);
-                        outMask = m;
-                        return mix(baseRgb, netherCol, m);
+                        // Sky and terrain share one fog curve, so the last chunks melt into the background
+                        float heat = dimFbm(dirW * 3.0 + vec3(0.0, -frameTimeCounter * 0.06, 0.0));
+                        float glow = exp(-abs(dirW.y + 0.08) * 4.0);
+                        vec3 haze = netherCol * (0.65 + heat * 0.70) + vec3(1.0, 0.34, 0.08) * glow * heat * heat * 0.38;
+                        float fog = 1.0 - exp(-max(dist - 14.0, 0.0) * 0.016);
+                        outMask = clamp(fog * clamp(netherMix, 0.0, 1.5), 0.0, 0.92);
+                        return mix(baseRgb, haze, outMask);
                     }
-                    // The End sky & horizon
-                    if (depth < 0.999995) {
-                        float voidFog = (1.0 - exp(-max(dist - 40.0, 0.0) * 0.008)) * 0.55;
-                        outMask = voidFog;
-                        return mix(baseRgb, mix(vec3(0.04, 0.02, 0.09), endA, 0.55), voidFog);
+                    vec3 sky = evalEndSky(dirW, endA, endB, endMode) * max(endInt, 0.0);
+                    float amount = clamp(endInt * 2.0, 0.0, 1.0);
+                    if (isSky) {
+                        // Full replacement: the vanilla End sky is a textured cube whose edges showed through
+                        outMask = amount;
+                        return mix(baseRgb, sky, amount);
                     }
-                    float theta = atan(dirW.z, dirW.x);
-                    float r = length(dirW.xz) / max(abs(dirW.y) + 0.35, 0.25);
-                    float swirl = sin(theta * 3.0 + r * 2.2 - frameTimeCounter * 0.45) * 0.5 + 0.5;
-                    float cloud = dimNoise(vec2(theta * 2.0, r * 2.5 - frameTimeCounter * 0.08));
-                    vec3 voidBg = mix(vec3(0.02, 0.01, 0.05), endA, clamp(cloud * 0.85, 0.0, 1.0));
-                    if (endMode == 0) {
-                        float rings = smoothstep(0.35, 0.95, swirl) * exp(-abs(dirW.y - 0.35) * 2.4);
-                        voidBg += endB * rings * 0.42;
-                    } else if (endMode == 1) {
-                        float stars = pow(clamp(dimHash21(floor(dirW.xz * 180.0 + dirW.y * 90.0)), 0.0001, 1.0), 18.0);
-                        voidBg += endB * (cloud * 0.45 + stars * 1.8);
-                    } else {
-                        vec3 bhDir = normalize(vec3(0.45, 0.58, -0.68));
-                        float dAng = acos(clamp(dot(dirW, bhDir), -0.99999, 0.99999));
-                        float core = smoothstep(0.11, 0.09, dAng);
-                        float halo = exp(-abs(dAng - 0.13) * 26.0) * 1.4;
-                        voidBg = voidBg * (1.0 - core) + endB * halo;
-                    }
-                    outMask = 1.0;
-                    return mix(baseRgb, voidBg * max(endInt, 0.0), 0.92);
+                    outMask = (1.0 - exp(-max(dist - 40.0, 0.0) * 0.008)) * 0.55 * amount;
+                    return mix(baseRgb, sky * 0.7, outMask);
                 }
                 """);
 

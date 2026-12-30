@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui.widget;
 
 import com.ambiantica.ui.DrawUtils;
@@ -37,7 +41,7 @@ public class BlenderSliderWidget extends ClickableWidget {
     public BlenderSliderWidget(int x, int y, int width, int height, String label,
                                float min, float max, float step, float value, int fillColor,
                                Consumer<Float> onLiveUpdate, Consumer<Float> onCommit) {
-        super(x, y, width, height, Text.literal(label).setStyle(UITheme.STUDIO_STYLE));
+        super(x, y, width, height, Text.literal(label).setStyle(UITheme.studioStyle()));
         this.min = min;
         this.max = max;
         this.step = step;
@@ -105,7 +109,7 @@ public class BlenderSliderWidget extends ClickableWidget {
             boolean blink = ((System.currentTimeMillis() / 450L) % 2L) == 0L;
             String shown = numericBuffer + (blink ? "|" : "");
             DrawUtils.fillRoundedRect(context, x + 2, y + 2, w - 4, h - 4, 2, theme.fieldBg);
-            context.drawText(tr, Text.literal(tr.trimToWidth(shown, w - 10)).setStyle(UITheme.STUDIO_STYLE),
+            context.drawText(tr, Text.literal(tr.trimToWidth(shown, w - 10)).setStyle(UITheme.studioStyle()),
                     x + 6, y + (h - 8) / 2, theme.textBright, false);
             return;
         }
@@ -119,7 +123,7 @@ public class BlenderSliderWidget extends ClickableWidget {
             lastFormattedValue = value;
             lastStep = step;
             String fmt = step < 0.01f ? "%.3f" : "%.2f";
-            valueText = Text.literal(String.format(Locale.US, fmt, value)).setStyle(UITheme.STUDIO_STYLE);
+            valueText = Text.literal(String.format(Locale.US, fmt, value)).setStyle(UITheme.studioStyle());
         }
 
         int leftPad = hov ? 13 : 6;
@@ -129,7 +133,7 @@ public class BlenderSliderWidget extends ClickableWidget {
             int maxLbl = Math.max(12, w - leftPad - rightPad - valW - 6);
             Text clippedLbl = tr.getWidth(labelText) <= maxLbl
                     ? labelText
-                    : Text.literal(tr.trimToWidth(labelText.getString(), maxLbl)).setStyle(UITheme.STUDIO_STYLE);
+                    : Text.literal(tr.trimToWidth(labelText.getString(), maxLbl)).setStyle(UITheme.studioStyle());
             context.drawText(tr, clippedLbl, x + leftPad, y + (h - 8) / 2, theme.textBright, false);
         }
         context.drawText(tr, valueText, x + w - rightPad - valW, y + (h - 8) / 2, theme.textBright, false);

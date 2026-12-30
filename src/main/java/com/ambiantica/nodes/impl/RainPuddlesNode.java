@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
@@ -62,6 +63,7 @@ public class RainPuddlesNode extends Node {
     @Override
     public void compile(CompilerContext ctx) {
         ctx.requireFeature(ShaderFeature.GBUFFERS_TERRAIN);
+        NodeGlslUtil.requireGroundMoisture(ctx);
         ctx.requireFunction(NodeGlslUtil.reconstructFeetPosFn("reconstructPuddleFeetPos"));
 
         String col = ctx.getInputExpression(this, "color");
@@ -155,7 +157,8 @@ public class RainPuddlesNode extends Node {
                 }
                 vec2 evalRainPuddleMasks(vec2 coord, float depth, float coverage, float amount, float rainOnly) {
                     float amt = clamp(amount, 0.0, 1.0);
-                    float wetTrigger = (rainOnly > 0.5) ? smoothstep(0.02, 0.85, rainStrength) * amt : amt;
+                    float fill = (rainOnly > 0.5) ? smoothstep(0.0, 0.60, groundMoisture()) : 1.0;
+                    float wetTrigger = fill * amt;
                     if (wetTrigger <= 0.002 || depth >= 0.999995) return vec2(0.0);
 
                     vec4 matData = texture2D(colortex1, coord);
@@ -176,13 +179,14 @@ public class RainPuddlesNode extends Node {
                     vec2 worldXZ = feetPos.xz + cameraPosition.xz;
                     float distFade = 1.0 - smoothstep(42.0, 96.0, length(feetPos));
                     float n = puddleFbm(worldXZ * 0.16);
-                    float thresh = mix(0.88, 0.24, clamp(coverage, 0.0, 1.0));
-                    float pool = smoothstep(thresh - 0.10, thresh + 0.08, n)
-                               * flatTop * skyExposed * wetTrigger * distFade * (1.0 - isFoliage * 0.85);
+                    // Puddles shrink toward their deepest point while drying instead of turning transparent
+                    float thresh = mix(0.88, mix(0.88, 0.24, clamp(coverage, 0.0, 1.0)), fill);
+                    float pool = smoothstep(thresh - 0.05, thresh + 0.05, n)
+                               * flatTop * skyExposed * smoothstep(0.0, 0.15, fill) * amt * distFade * (1.0 - isFoliage * 0.85);
                     return vec2(clamp(pool, 0.0, 1.0), clamp(baseWet, 0.0, 1.0));
                 }
                 vec4 evalRainPuddlesColor(vec2 coord, float depth, vec4 sceneCol, vec2 masks,
-                                          float reflectivity, float rippleSpeed, float wetDarken) {
+                                          float reflectivity, float rippleSpeed, float wetDarken, float rainOnly) {
                     float pool = masks.x;
                     float wet = masks.y;
                     if (pool <= 0.002 && wet <= 0.002) return sceneCol;
@@ -196,7 +200,9 @@ public class RainPuddlesNode extends Node {
                     vec3 feetPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
                     vec2 worldXZ = feetPos.xz + cameraPosition.xz;
 
-                    vec2 ripOff = (rippleSpeed > 0.01) ? evalPuddleRipples(worldXZ, frameTimeCounter * rippleSpeed) * 0.14 : vec2(0.0);
+                    // Puddles outlive the rain while the ground dries, raindrop rings do not
+                    float rippleAmt = (rainOnly > 0.5) ? smoothstep(0.0, 0.3, rainStrength) : 1.0;
+                    vec2 ripOff = (rippleSpeed > 0.01) ? evalPuddleRipples(worldXZ, frameTimeCounter * rippleSpeed) * (0.14 * rippleAmt) : vec2(0.0);
                     vec3 puddleN = normalize(vec3(ripOff.x, 1.0, ripOff.y));
                     vec3 vpRaw = mat3(gbufferModelView) * puddleN;
                     vec3 viewPuddleN = (dot(vpRaw, vpRaw) > 1e-6) ? normalize(vpRaw) : vec3(0.0, 1.0, 0.0);
@@ -204,9 +210,11 @@ public class RainPuddlesNode extends Node {
 
                     vec3 upV = (dot(upPosition, upPosition) > 0.0001) ? normalize(upPosition) : vec3(0.0, 1.0, 0.0);
                     float sunElev = (dot(sunPosition, sunPosition) > 0.0001) ? dot(normalize(sunPosition), upV) : 0.5;
-                    float dayMix = clamp(sunElev * 3.0 + 0.15, 0.0, 1.0);
-                    vec3 skyFallback = mix(vec3(0.08, 0.10, 0.16), vec3(0.45, 0.56, 0.68), dayMix);
-                    skyFallback = mix(skyFallback, vec3(0.32, 0.37, 0.44), clamp(rainStrength * 0.7, 0.0, 0.7));
+                    // Same curve as the vanilla sky brightness, so near puddles match the real sky reflected by far ones at dusk and dawn
+                    float dayMix = clamp(sunElev * 2.0 + 0.5, 0.0, 1.0);
+                    vec3 skyFallback = mix(vec3(0.010, 0.013, 0.022), vec3(0.45, 0.56, 0.68), dayMix);
+                    // The rain sky is dark at night too: a puddle must never outshine the sky it reflects
+                    skyFallback = mix(skyFallback, vec3(0.32, 0.37, 0.44) * mix(0.03, 1.0, dayMix), clamp(rainStrength * 0.7, 0.0, 0.7));
 
                     vec3 viewDir = (dot(viewPos, viewPos) > 1e-6) ? normalize(viewPos) : vec3(0.0, 0.0, -1.0);
                     vec3 gvnRaw = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
@@ -217,8 +225,8 @@ public class RainPuddlesNode extends Node {
                     vec3 reflRgb = evalPuddleSSR(coord, viewPos, reflDir, geomViewN, skyFallback);
 
                     float fresnel = pow(clamp(1.0 - max(dot(viewDirW, puddleN), 0.0), 0.0001, 1.0), 3.2);
-                    float reflWeight = clamp((0.18 + fresnel * 0.78) * clamp(reflectivity, 0.0, 1.0) * pool, 0.0, 0.92);
-                    return vec4(mix(darkCol * mix(1.0, 0.82, pool), reflRgb, reflWeight), sceneCol.a);
+                    float reflWeight = clamp((0.42 + fresnel * 0.55) * clamp(reflectivity, 0.0, 1.0) * pool, 0.0, 0.92);
+                    return vec4(mix(darkCol * mix(1.0, 0.68, pool), reflRgb, reflWeight), sceneCol.a);
                 }
                 """);
 
@@ -228,7 +236,7 @@ public class RainPuddlesNode extends Node {
 
         ctx.addStatement("vec2 " + varMask + "_v = evalRainPuddleMasks(uv, rawDepth, " + coverage + ", " + amount + ", " + rainGate + ");");
         ctx.addStatement("vec4 " + varOut + " = evalRainPuddlesColor(uv, rawDepth, " + col + ", " + varMask + "_v, "
-                + reflectivity + ", " + rippleSpeed + ", " + wetDarken + ");");
+                + reflectivity + ", " + rippleSpeed + ", " + wetDarken + ", " + rainGate + ");");
 
         ctx.setPinExpression(getId(), "out", varOut);
         ctx.setPinExpression(getId(), "puddleMask", varMask + "_v.x");

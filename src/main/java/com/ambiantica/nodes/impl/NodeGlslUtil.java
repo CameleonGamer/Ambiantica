@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
@@ -370,6 +371,41 @@ final class NodeGlslUtil {
 
                     vec3 n = cross(dx, dy);
                     return (dot(n, n) > 1e-10) ? normalize(n) : vec3(0.0, 0.0, 1.0);
+                }
+                """.formatted(fnName);
+    }
+
+    /** Iris raises the wetness uniform with a 60 s half-life by default: a short shower would hardly wet the ground. */
+    private static final String FAST_WETTING_CONST = "const float wetnessHalflife = 50.0;";
+
+    /**
+     * Declares groundMoisture(): 1 under rain, then a steady fall to 0 about two minutes after it.
+     * Never emit drynessHalflife: Iris 1.8.14-beta.1 stores it into the wetting half-life, so the ground always dries with
+     * a 20 s half-life. The logarithm turns that exponential decay into a linear one (six half-lives = 120 s).
+     */
+    static void requireGroundMoisture(CompilerContext ctx) {
+        ctx.requireUniform("uniform float wetness;");
+        ctx.requireConstant(FAST_WETTING_CONST);
+        ctx.requireFunction("""
+                float groundMoisture() {
+                    float drying = clamp(1.0 + log2(max(wetness, 0.0001)) / 6.0, 0.0, 1.0);
+                    return max(rainStrength, drying);
+                }
+                """);
+    }
+
+    /** Depth below which a depthtex0 sample belongs to the first-person hand (Iris squeezes hand depth to 0.4375..0.5625). */
+    static final String HAND_DEPTH_MAX = "0.563";
+
+    /**
+     * Reads the true world-space surface normal written by the G-buffer passes (colortex2). Unlike depth
+     * derivatives it is exact on block edges, cutout foliage and distant faces, and never depends on the camera.
+     */
+    static String gbufferWorldNormalFn(String fnName) {
+        return """
+                vec3 %s(vec2 coord) {
+                    vec3 enc = texture2D(colortex2, coord).rgb * 2.0 - 1.0;
+                    return (dot(enc, enc) > 1e-6) ? normalize(enc) : vec3(0.0, 1.0, 0.0);
                 }
                 """.formatted(fnName);
     }

@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui.widget;
 
 import com.ambiantica.ui.DrawUtils;
@@ -81,20 +85,20 @@ public class BlenderTextFieldWidget extends ClickableWidget {
         int highlight = UITheme.effectiveAccentHighlight(theme);
         DrawUtils.fillRoundedRect(context, x, y, w, h, cr, theme.fieldBg);
         DrawUtils.strokeRoundedRect(context, x, y, w, h, cr, 1.0f,
-                focusedState ? highlight : (isHovered() ? theme.borderColor : UITheme.BLENDER_CONTROL_BORDER));
+                focusedState ? highlight : (isHovered() ? theme.buttonHover : theme.borderColor));
 
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         boolean blink = focusedState && ((System.currentTimeMillis() / 450L) % 2L) == 0L;
         int availW = Math.max(8, w - 14);
 
         if (multiline) {
-            context.enableScissor(x + 3, y + 3, x + w - 3, y + h - 3);
+            DrawUtils.pushClip(context, x + 3, y + 3, x + w - 3, y + h - 3);
             if (value.isEmpty() && !focusedState) {
                 List<String> lines = wrapLines(tr, placeholder.getString(), availW);
                 int ly = y + 5;
                 for (String ln : lines) {
                     if (ly + 8 > y + h - 3) break;
-                    context.drawText(tr, Text.literal(ln).setStyle(UITheme.STUDIO_STYLE), x + 7, ly, theme.textMuted, false);
+                    context.drawText(tr, Text.literal(ln).setStyle(UITheme.studioStyle()), x + 7, ly, theme.textMuted, false);
                     ly += 10;
                 }
             } else {
@@ -104,28 +108,28 @@ public class BlenderTextFieldWidget extends ClickableWidget {
                 int start = Math.max(0, lines.size() - maxVisible);
                 int ly = y + 5;
                 for (int i = start; i < lines.size(); i++) {
-                    context.drawText(tr, Text.literal(lines.get(i)).setStyle(UITheme.STUDIO_STYLE),
+                    context.drawText(tr, Text.literal(lines.get(i)).setStyle(UITheme.studioStyle()),
                             x + 7, ly, theme.textPrimary, false);
                     ly += 10;
                 }
             }
-            context.disableScissor();
+            DrawUtils.popClip(context);
             return;
         }
 
         if (value.isEmpty()) {
             if (focusedState) {
-                context.drawText(tr, blink ? Text.literal("|").setStyle(UITheme.STUDIO_STYLE) : Text.empty(),
+                context.drawText(tr, blink ? Text.literal("|").setStyle(UITheme.studioStyle()) : Text.empty(),
                         x + 7, y + (h - 8) / 2, theme.textBright, false);
             } else {
                 String trim = tr.trimToWidth(placeholder.getString(), availW);
-                context.drawText(tr, Text.literal(trim).setStyle(UITheme.STUDIO_STYLE),
+                context.drawText(tr, Text.literal(trim).setStyle(UITheme.studioStyle()),
                         x + 7, y + (h - 8) / 2, theme.textMuted, false);
             }
         } else {
             String shown = value + (blink ? "|" : "");
             String visible = tailToWidth(tr, shown, availW);
-            context.drawText(tr, Text.literal(visible).setStyle(UITheme.STUDIO_STYLE),
+            context.drawText(tr, Text.literal(visible).setStyle(UITheme.studioStyle()),
                     x + 7, y + (h - 8) / 2, theme.textPrimary, false);
         }
     }
@@ -209,12 +213,12 @@ public class BlenderTextFieldWidget extends ClickableWidget {
     }
 
     private static String tailToWidth(TextRenderer tr, String s, int maxW) {
-        if (tr.getWidth(Text.literal(s).setStyle(UITheme.STUDIO_STYLE)) <= maxW) {
+        if (tr.getWidth(Text.literal(s).setStyle(UITheme.studioStyle())) <= maxW) {
             return s;
         }
         int start = 0;
         while (start < s.length() - 1
-                && tr.getWidth(Text.literal(s.substring(start)).setStyle(UITheme.STUDIO_STYLE)) > maxW) {
+                && tr.getWidth(Text.literal(s.substring(start)).setStyle(UITheme.studioStyle())) > maxW) {
             start++;
         }
         return s.substring(start);
@@ -235,7 +239,7 @@ public class BlenderTextFieldWidget extends ClickableWidget {
                 int lastSpace = -1;
                 while (end <= para.length()) {
                     String sub = para.substring(i, end);
-                    if (tr.getWidth(Text.literal(sub).setStyle(UITheme.STUDIO_STYLE)) > maxW) {
+                    if (tr.getWidth(Text.literal(sub).setStyle(UITheme.studioStyle())) > maxW) {
                         end--;
                         break;
                     }

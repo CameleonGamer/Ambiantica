@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui.widget;
 
 import com.ambiantica.ui.DrawUtils;
@@ -43,14 +47,14 @@ public class BlenderToggleWidget extends ClickableWidget {
             int boxSize = Math.min(13, h - 4);
             DrawUtils.drawFlatCheckbox(context, x + 2, y + (h - boxSize) / 2, boxSize, checked, isHovered(), theme);
             String trimmed = tr.trimToWidth(getMessage().getString(), Math.max(8, w - boxSize - 12));
-            context.drawText(tr, Text.literal(trimmed).setStyle(UITheme.STUDIO_STYLE),
+            context.drawText(tr, Text.literal(trimmed).setStyle(UITheme.studioStyle()),
                     x + boxSize + 8, y + (h - 8) / 2, isHovered() ? theme.textBright : theme.textPrimary, false);
         } else {
             int swW = 32, swH = 16;
             int swX = x + w - swW - 2;
             int swY = y + (h - swH) / 2;
             String trimmed = tr.trimToWidth(getMessage().getString(), Math.max(8, w - swW - 10));
-            context.drawText(tr, Text.literal(trimmed).setStyle(UITheme.STUDIO_STYLE),
+            context.drawText(tr, Text.literal(trimmed).setStyle(UITheme.studioStyle()),
                     x + 2, y + (h - 8) / 2, isHovered() ? theme.textBright : theme.textPrimary, false);
             DrawUtils.drawToggleSwitch(context, swX, swY, swW, swH, checked, isHovered(), theme);
         }

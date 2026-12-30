@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.core.preset;
 
 import com.ambiantica.core.graph.Node;
@@ -6,7 +7,9 @@ import com.ambiantica.core.graph.NodeRegistry;
 import com.ambiantica.nodes.impl.*;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Built-in starting templates and presets for quick shader creation.
@@ -14,6 +17,104 @@ import java.util.List;
 public class PresetLibrary {
 
     public record Preset(String id, String name, String description, String category) {}
+
+    /** One node of a linear chain: pin overrides, then node properties. */
+    private record Step(String typeId, Map<String, String> pins, Map<String, String> props) {
+        private static Step of(String typeId, String... pins) {
+            return new Step(typeId, pairs(pins), Map.of());
+        }
+
+        private Step with(String... properties) {
+            return new Step(typeId, pins, pairs(properties));
+        }
+
+        private static Map<String, String> pairs(String... kv) {
+            Map<String, String> map = new LinkedHashMap<>();
+            for (int i = 0; i < kv.length; i += 2) {
+                map.put(kv[i], kv[i + 1]);
+            }
+            return map;
+        }
+    }
+
+    /** Presets that are a single color chain: scene, then lighting, sky, atmosphere, and lens effects last. */
+    private static final Map<String, List<Step>> CHAIN_PRESETS = Map.of(
+            "golden_autumn_rays", List.of(
+                    Step.of("fx_waving_foliage", "foliageTint", "vec4(1.60, 0.88, 0.30, 1.0)", "recolor", "0.85", "windStrength", "1.3", "windSpeed", "1.2"),
+                    Step.of("lighting_shadow_map", "shadowColor", "vec4(0.46, 0.38, 0.46, 1.0)", "strength", "0.65", "softness", "2.2", "sunBoost", "1.18"),
+                    Step.of("lighting_subsurface", "scatterTint", "vec4(1.0, 0.62, 0.20, 1.0)", "intensity", "1.70"),
+                    Step.of("atmosphere_sky_gradient", "zenithColor", "vec4(0.36, 0.50, 0.74, 1.0)", "horizonColor", "vec4(1.0, 0.80, 0.54, 1.0)", "blendStrength", "0.75"),
+                    Step.of("atmosphere_ground_mist", "mistColor", "vec4(1.0, 0.86, 0.66, 1.0)", "topY", "72.0", "density", "0.28"),
+                    Step.of("fx_godrays", "rayColor", "vec4(1.0, 0.70, 0.34, 1.0)", "intensity", "0.32", "maxDistance", "64.0", "waveStrength", "0.0").with("mode", "ALWAYS"),
+                    Step.of("color_cinematic_look", "mixAmount", "0.45").with("look", "AUTUMN_GOLD")),
+            "aurora_firefly_night", List.of(
+                    Step.of("lighting_ambient_darkness", "nightAmbientTint", "vec4(0.16, 0.30, 0.52, 1.0)", "nightLift", "0.90"),
+                    Step.of("lighting_torch_emissive", "torchTint", "vec4(1.0, 0.56, 0.22, 1.0)"),
+                    Step.of("atmosphere_milkyway_nebula", "intensity", "1.10"),
+                    Step.of("atmosphere_stars_aurora", "auroraIntensity", "1.0", "starDensity", "1.20"),
+                    Step.of("fx_ambient_particles", "density", "1.20", "size", "1.20", "maxDist", "28.0").with("mode", "AUTO_BIOME"),
+                    Step.of("post_bloom", "threshold", "0.72", "intensity", "0.55")),
+            "thunderstorm_rainbow", List.of(
+                    Step.of("fx_waving_foliage", "windStrength", "2.4", "windSpeed", "2.6"),
+                    Step.of("fx_rain_style", "rainColor", "vec4(0.66, 0.76, 0.90, 1.0)", "windSlant", "0.42", "fallSpeed", "1.60").with("mode", "HEAVY_STORM"),
+                    Step.of("fx_rain_puddles", "coverage", "0.60", "reflection", "0.95", "wetDarken", "0.42").with("mode", "RAIN_AUTO"),
+                    Step.of("atmosphere_rainbow", "intensity", "1.0", "minRain", "0.05"),
+                    Step.of("color_cinematic_look", "mixAmount", "0.40").with("look", "NORDIC_COLD"),
+                    Step.of("post_screen_droplets", "refraction", "0.035").with("mode", "OUTDOOR_RAIN")),
+            "tiny_planet_diorama", List.of(
+                    Step.of("fx_world_curvature", "curvature", "0.0028", "startDist", "8.0").with("mode", "SPHERE_PLANET"),
+                    Step.of("lighting_shadow_map", "shadowColor", "vec4(0.42, 0.46, 0.66, 1.0)", "strength", "0.60", "softness", "2.0"),
+                    Step.of("lighting_ssao", "intensity", "1.0", "radius", "1.60"),
+                    Step.of("color_hsv_vibrance", "vibrance", "0.45", "saturation", "1.12", "valueGain", "1.06"),
+                    Step.of("post_tilt_shift", "bandWidth", "0.20", "blurStrength", "4.0", "saturationBoost", "1.12")),
+            "pencil_sketchbook", List.of(
+                    Step.of("lighting_ssao", "aoColor", "vec4(0.10, 0.10, 0.10, 1.0)", "intensity", "1.20", "radius", "1.80"),
+                    Step.of("post_sketch_blueprint", "edgeStrength", "1.10", "hatchDensity", "24.0").with("mode", "PENCIL_PAPER", "coordSpace", "WORLD"),
+                    Step.of("post_vignette", "radius", "0.88", "softness", "0.50", "vignetteColor", "vec4(0.42, 0.34, 0.24, 1.0)")),
+            "void_and_inferno", List.of(
+                    Step.of("fx_lava_surface", "glowIntensity", "1.60"),
+                    Step.of("rt_colored_emissive_light", "intensity", "0.75", "radius", "12.0"),
+                    Step.of("atmosphere_dimension_sky", "netherHeat", "0.80", "endIntensity", "1.0").with("endStyle", "BLACK_HOLE"),
+                    Step.of("fx_ambient_particles", "density", "1.10", "maxDist", "28.0").with("mode", "AUTO_BIOME"),
+                    Step.of("post_bloom", "threshold", "0.75", "intensity", "0.45"),
+                    Step.of("post_vignette", "radius", "1.05")),
+            "stained_glass_cathedral", List.of(
+                    Step.of("lighting_shadow_map", "shadowColor", "vec4(0.46, 0.47, 0.56, 1.0)", "strength", "0.60", "sunBoost", "1.12"),
+                    Step.of("shadow_colored_glass", "tintStrength", "1.60", "softness", "2.0", "causticBoost", "0.80"),
+                    Step.of("lighting_ssao", "intensity", "0.75", "radius", "2.0"),
+                    Step.of("fx_godrays", "rayColor", "vec4(1.0, 0.88, 0.68, 1.0)", "intensity", "0.36", "maxDistance", "36.0", "waveStrength", "0.0").with("mode", "ALWAYS"),
+                    Step.of("color_cinematic_look", "mixAmount", "0.40").with("look", "KODAK_WARM"),
+                    Step.of("post_halation", "intensity", "0.40")),
+            "found_footage_horror", List.of(
+                    Step.of("lighting_ambient_darkness", "caveMinLight", "0.10", "nightLift", "0.15", "nightAmbientTint", "vec4(0.10, 0.14, 0.18, 1.0)"),
+                    Step.of("lighting_player_flashlight", "lightColor", "vec4(0.92, 0.96, 1.0, 1.0)", "intensity", "3.0", "range", "40.0", "coneAngle", "0.45", "softEdge", "0.60"),
+                    Step.of("color_correction", "exposure", "0.90", "contrast", "1.08", "saturation", "0.42", "tint", "vec4(0.90, 1.0, 0.92, 1.0)"),
+                    Step.of("post_glitch_vhs", "amount", "0.40", "glitchIntensity", "0.22", "blockTear", "0.12", "chromaSplit", "0.004", "speed", "3.0"),
+                    Step.of("post_film_grain", "intensity", "0.10"),
+                    Step.of("post_vignette", "radius", "0.90", "softness", "0.55")));
+
+    private static void buildChain(NodeGraph graph, NodeRegistry reg, List<Step> steps) {
+        List<Node> nodes = new ArrayList<>();
+        nodes.add(reg.createNode("input_texture", "n_tex"));
+        for (int i = 0; i < steps.size(); i++) {
+            Step step = steps.get(i);
+            Node node = reg.createNode(step.typeId(), "n_" + (i + 1));
+            step.pins().forEach((pin, value) -> node.getInputPin(pin).setDefaultValue(value));
+            step.props().forEach(node::setProperty);
+            nodes.add(node);
+        }
+        nodes.add(reg.createNode("output_master", "n_out"));
+
+        for (int i = 0; i < nodes.size(); i++) {
+            Node node = nodes.get(i);
+            node.setX(50 + (i % 5) * 260);
+            node.setY(120 + (i / 5) * 320);
+            graph.addNode(node);
+            if (i > 0) {
+                graph.connect(nodes.get(i - 1).getId(), i == 1 ? "rgba" : "out", node.getId(), "color");
+            }
+        }
+    }
 
     public static List<Preset> getAvailablePresets() {
         List<Preset> list = new ArrayList<>();
@@ -27,12 +128,25 @@ public class PresetLibrary {
         list.add(new Preset("vibrant_3d_shadows", "Vibrant 3D Shadows & Water", "Realtime shadow mapping, waving leaves/grass, reflective 3D water, ACES + Bloom.", "Realistic"));
         list.add(new Preset("glowing_ores_fantasy", "Glowing Ores & Torchlight", "Material mask isolating emissive ores/lava/torches with soft bloom.", "Fantasy"));
         list.add(new Preset("adaptive_night_biome", "Adaptive Night, Biome & Water", "Switches effects by nightfall, snowy biomes, and swimming underwater.", "Conditions"));
+        list.add(new Preset("golden_autumn_rays", "Golden Autumn Sunrays", "Amber foliage swaying in low sun, glowing leaves, light shafts and morning ground mist.", "Nature"));
+        list.add(new Preset("aurora_firefly_night", "Aurora & Firefly Night", "Milky Way, green aurora and drifting fireflies over moonlit terrain with warm torchlight.", "Fantasy"));
+        list.add(new Preset("thunderstorm_rainbow", "Thunderstorm & Rainbow", "Heavy slanted rain, reflective puddles, wet lens and a rainbow while the ground dries.", "Nature"));
+        list.add(new Preset("tiny_planet_diorama", "Tiny Planet Diorama", "World curved into a small globe, toy-like miniature focus and candy colors.", "Stylized / Miniature"));
+        list.add(new Preset("pencil_sketchbook", "Pencil Sketchbook", "Hand-drawn pencil hatching on cream paper with soft contact shading.", "Stylized / Comic"));
+        list.add(new Preset("void_and_inferno", "Void & Inferno (Nether / End)", "Black hole over the End, ember haze, molten lava and colored light in the Nether.", "Fantasy"));
+        list.add(new Preset("stained_glass_cathedral", "Stained-Glass Cathedral", "Sunlight colored by stained glass, visible light shafts, deep corners and warm film halation.", "Realistic"));
+        list.add(new Preset("found_footage_horror", "Found Footage Horror", "Crushed darkness, a flashlight beam, washed-out colors and a failing VHS tape.", "Horror"));
         return list;
     }
 
     public static NodeGraph createPresetGraph(String presetId) {
         NodeRegistry reg = NodeRegistry.getInstance();
         NodeGraph graph = new NodeGraph();
+
+        if (CHAIN_PRESETS.containsKey(presetId)) {
+            buildChain(graph, reg, CHAIN_PRESETS.get(presetId));
+            return graph;
+        }
 
         if ("comic_block_outlines".equals(presetId)) {
             // Manga / Comic Block Outlines Preset

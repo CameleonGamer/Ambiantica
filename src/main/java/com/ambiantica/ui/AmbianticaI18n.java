@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui;
 
 import com.google.gson.JsonElement;
@@ -52,6 +56,12 @@ public final class AmbianticaI18n {
         }
     }
 
+    /** Drops cached texts after a font rasterization change. */
+    public static void clearTextCaches() {
+        STATIC_TEXT_CACHE.clear();
+        LITERAL_CACHE.clear();
+    }
+
     public static String tr(String key, String fallback, Object... args) {
         String mode = languageMode;
         if ("fr_fr".equals(mode)) {
@@ -83,12 +93,12 @@ public final class AmbianticaI18n {
 
     public static MutableText styledText(String key, String fallback, Object... args) {
         if ("auto".equals(languageMode) && args.length == 0) {
-            return Text.translatable(key).setStyle(UITheme.STUDIO_STYLE);
+            return Text.translatable(key).setStyle(UITheme.studioStyle());
         }
         if ("auto".equals(languageMode)) {
-            return Text.translatable(key, args).setStyle(UITheme.STUDIO_STYLE);
+            return Text.translatable(key, args).setStyle(UITheme.studioStyle());
         }
-        return Text.literal(tr(key, fallback, args)).setStyle(UITheme.STUDIO_STYLE);
+        return Text.literal(tr(key, fallback, args)).setStyle(UITheme.studioStyle());
     }
 
     public static Text cachedLiteral(String raw) {
@@ -96,26 +106,26 @@ public final class AmbianticaI18n {
         if (LITERAL_CACHE.size() > 512) {
             LITERAL_CACHE.clear();
         }
-        return LITERAL_CACHE.computeIfAbsent(raw, s -> Text.literal(s).setStyle(UITheme.STUDIO_STYLE));
+        return LITERAL_CACHE.computeIfAbsent(raw, s -> Text.literal(s).setStyle(UITheme.studioStyle()));
     }
 
     public static MutableText studioLiteral(String raw) {
-        return Text.literal(raw != null ? raw : "").setStyle(UITheme.STUDIO_STYLE);
+        return Text.literal(raw != null ? raw : "").setStyle(UITheme.studioStyle());
     }
 
     public static MutableText monoLiteral(String raw) {
-        return Text.literal(raw != null ? raw : "").setStyle(UITheme.MONO_STYLE);
+        return Text.literal(raw != null ? raw : "").setStyle(UITheme.monoStyle());
     }
 
     public static MutableText styledLiteral(String raw, Style base) {
-        return Text.literal(raw != null ? raw : "").setStyle(base.withFont(UITheme.FONT_STUDIO));
+        return Text.literal(raw != null ? raw : "").setStyle(base.withFont(UITheme.studioStyle().getFont()));
     }
 
     private static Text buildStyledText(String key, String fallback) {
         if ("auto".equals(languageMode)) {
-            return Text.translatableWithFallback(key, fallback).setStyle(UITheme.STUDIO_STYLE);
+            return Text.translatableWithFallback(key, fallback).setStyle(UITheme.studioStyle());
         }
-        return Text.literal(tr(key, fallback)).setStyle(UITheme.STUDIO_STYLE);
+        return Text.literal(tr(key, fallback)).setStyle(UITheme.studioStyle());
     }
 
     private static String formatSafe(String template, String fallback, Object... args) {

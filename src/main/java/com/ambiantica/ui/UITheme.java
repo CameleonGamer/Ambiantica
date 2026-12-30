@@ -1,3 +1,7 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui;
 
 import com.ambiantica.core.ProjectManager;
@@ -12,38 +16,68 @@ public final class UITheme {
     private UITheme() {}
 
     // --- Custom Sans-Serif TTF Fonts (assets/ambiantica/font/studio.json & mono.json) ---
-    public static final Identifier FONT_STUDIO = Identifier.of("ambiantica", "studio");
-    public static final Identifier FONT_MONO = Identifier.of("ambiantica", "mono");
-    public static final Style STUDIO_STYLE = Style.EMPTY.withFont(FONT_STUDIO);
-    public static final Style MONO_STYLE = Style.EMPTY.withFont(FONT_MONO);
+    // Glyphs are sampled without filtering, so each GUI scale gets its own rasterization (1x to 4x).
+    private static final Style[] STUDIO_STYLES = fontStyles("studio");
+    private static final Style[] MONO_STYLES = fontStyles("mono");
+    private static int fontScale = 4;
+
+    private static Style[] fontStyles(String family) {
+        Style[] styles = new Style[4];
+        for (int i = 0; i < styles.length; i++) {
+            styles[i] = Style.EMPTY.withFont(Identifier.of("ambiantica", family + "_" + (i + 1)));
+        }
+        return styles;
+    }
+
+    /** Selects the font rasterization matching the GUI scale. Returns true when cached texts must be rebuilt. */
+    public static boolean syncFontScale(double guiScale) {
+        int next = Math.max(1, Math.min(4, (int) Math.ceil(guiScale)));
+        if (next == fontScale) return false;
+        fontScale = next;
+        return true;
+    }
+
+    public static Style studioStyle() {
+        return STUDIO_STYLES[fontScale - 1];
+    }
+
+    /** Font for zoomed canvas text: rasterized close to the size it ends up on screen. */
+    public static Style canvasStyle(float textScale) {
+        int raster = Math.max(1, Math.min(4, Math.round(fontScale * textScale)));
+        return STUDIO_STYLES[raster - 1];
+    }
+
+    public static Style monoStyle() {
+        return MONO_STYLES[fontScale - 1];
+    }
 
     // --- Core Blender Shader Editor Hex Constants ---
-    public static final int BLENDER_CANVAS_RGB = 0x00282828;
-    public static final int BLENDER_CANVAS_BG = 0xFF282828;
-    public static final int BLENDER_GRID_MINOR = 0xFF313131;
-    public static final int BLENDER_GRID_MAJOR = 0xFF1A1A1A;
+    public static final int BLENDER_CANVAS_RGB = 0x00262626;
+    public static final int BLENDER_CANVAS_BG = 0xFF262626;
+    public static final int BLENDER_GRID_MINOR = 0xFF2D2D2D;
+    public static final int BLENDER_GRID_MAJOR = 0xFF1C1C1C;
 
-    public static final int BLENDER_PANEL_BG = 0xF0232323;
-    public static final int BLENDER_PANEL_HEADER = 0xFF1D1D1D;
-    public static final int BLENDER_PANEL_CARD = 0xFF303030;
+    public static final int BLENDER_PANEL_BG = 0xF0212121;
+    public static final int BLENDER_PANEL_HEADER = 0xFF1C1C1C;
+    public static final int BLENDER_PANEL_CARD = 0xFF2A2A2A;
     public static final int BLENDER_BORDER_DARK = 0xFF141414;
 
-    public static final int BLENDER_NODE_BODY = 0xF53A3A3A;
-    public static final int BLENDER_NODE_BODY_SELECTED = 0xFA444444;
+    public static final int BLENDER_NODE_BODY = 0xF5323232;
+    public static final int BLENDER_NODE_BODY_SELECTED = 0xFA3A3A3A;
     public static final int BLENDER_NODE_MUTED = 0xD82A2A2E;
     public static final int BLENDER_NODE_BORDER = 0xFF181818;
     public static final int BLENDER_NODE_SELECTED_ORANGE = 0xFFE8913A;
     public static final int BLENDER_NODE_SELECTED_WHITE = 0xFFF2F2F2;
 
-    public static final int BLENDER_CONTROL_BG = 0xFF545454;
-    public static final int BLENDER_CONTROL_HOVER = 0xFF656565;
-    public static final int BLENDER_CONTROL_FIELD = 0xFF262626;
-    public static final int BLENDER_CONTROL_BORDER = 0xFF242424;
+    public static final int BLENDER_CONTROL_BG = 0xFF353535;
+    public static final int BLENDER_CONTROL_HOVER = 0xFF434343;
+    public static final int BLENDER_CONTROL_FIELD = 0xFF181818;
+    public static final int BLENDER_CONTROL_BORDER = 0xFF343434;
     public static final int BLENDER_SLIDER_FILL = 0xFF4772B3;
 
-    public static final int BLENDER_TEXT_PRIMARY = 0xFFE6E6E6;
-    public static final int BLENDER_TEXT_BRIGHT = 0xFFFFFFFF;
-    public static final int BLENDER_TEXT_MUTED = 0xFF9D9D9D;
+    public static final int BLENDER_TEXT_PRIMARY = 0xFFDCDCDC;
+    public static final int BLENDER_TEXT_BRIGHT = 0xFFF4F4F4;
+    public static final int BLENDER_TEXT_MUTED = 0xFF9A9A9A;
 
     // --- Socket Colors (Blender Shader Node Data Types) ---
     public static final int SOCKET_FLOAT = 0xFFA1A1A1;
@@ -81,44 +115,44 @@ public final class UITheme {
                 BLENDER_CANVAS_RGB, 0xFF474747, BLENDER_GRID_MINOR, BLENDER_GRID_MAJOR,
                 BLENDER_PANEL_BG, BLENDER_PANEL_HEADER, BLENDER_PANEL_CARD, BLENDER_CONTROL_FIELD, BLENDER_CONTROL_BORDER,
                 BLENDER_NODE_BODY, BLENDER_NODE_BODY_SELECTED, BLENDER_NODE_BORDER, BLENDER_NODE_SELECTED_ORANGE,
-                BLENDER_SLIDER_FILL, 0xFF6A9CE8, 0xFF3D9A6B, 0xFFE5A032, 0xFFD94A4A,
-                BLENDER_CONTROL_BG, BLENDER_CONTROL_HOVER, BLENDER_CONTROL_BG,
+                BLENDER_SLIDER_FILL, 0xFF7FA6DB, 0xFF6DAE84, 0xFFD9A54A, 0xFFDC6B64,
+                BLENDER_CONTROL_BG, BLENDER_CONTROL_HOVER, 0xFF2D2D2D,
                 BLENDER_TEXT_PRIMARY, BLENDER_TEXT_MUTED, BLENDER_TEXT_BRIGHT),
         OBSIDIAN("Obsidian Cyan",
-                0x00151821, 0xFF394155, 0xFF202532, 0xFF10131A,
-                0xF0181B24, 0xFF141720, 0xFF212634, 0xFF13161F, 0xFF2C3344,
-                0xF5262B38, 0xFA2F3545, 0xFF0E1016, 0xFF38BDF8,
-                0xFF3B82F6, 0xFF38BDF8, 0xFF10B981, 0xFFF59E0B, 0xFFEF4444,
-                0xFF2E3545, 0xFF3C4559, 0xFF242936,
-                0xFFF1F5F9, 0xFF94A3B8, 0xFFFFFFFF),
+                0x001E2124, 0xFF3C4247, 0xFF25292C, 0xFF16181A,
+                0xF01C1F22, 0xFF181A1D, 0xFF26292D, 0xFF141618, 0xFF31353A,
+                0xF52B2F33, 0xFA33383D, 0xFF111315, 0xFF6FB4CC,
+                0xFF24728F, 0xFF6FB4CC, 0xFF6DAE84, 0xFFD9A54A, 0xFFDC6B64,
+                0xFF30353A, 0xFF3D434A, 0xFF292D31,
+                0xFFDADDE0, 0xFF979DA3, 0xFFF3F5F6),
         NORD_SLATE("Nord Slate",
-                0x00242933, 0xFF4C566A, 0xFF2E3440, 0xFF1B1F27,
-                0xF22E3440, 0xFF272C36, 0xFF373E4D, 0xFF232831, 0xFF434C5E,
+                0x002B303B, 0xFF4C566A, 0xFF323845, 0xFF222630,
+                0xF22E3440, 0xFF292E39, 0xFF373E4C, 0xFF232833, 0xFF414959,
                 0xF53B4252, 0xFA434C5E, 0xFF1D2129, 0xFFEBCB8B,
-                0xFF5E81AC, 0xFF88C0D0, 0xFFA3BE8C, 0xFFEBCB8B, 0xFFBF616A,
-                0xFF434C5E, 0xFF4C566A, 0xFF353C4A,
-                0xFFECEFF4, 0xFFD8DEE9, 0xFFFFFFFF),
+                0xFF4F719C, 0xFF88C0D0, 0xFFA3BE8C, 0xFFEBCB8B, 0xFFD98088,
+                0xFF434C5E, 0xFF4F5A6F, 0xFF383F4D,
+                0xFFE5E9F0, 0xFFAEB6C5, 0xFFF4F6F9),
         AMBER_GRAPHITE("Amber Graphite",
-                0x001D1B18, 0xFF4A443D, 0xFF2A2723, 0xFF151311,
-                0xF21F1D1A, 0xFF181614, 0xFF2B2824, 0xFF1E1B18, 0xFF3D3730,
-                0xF52D2925, 0xFA38332E, 0xFF13110F, 0xFFF59E0B,
-                0xFFD97706, 0xFFFBBF24, 0xFF34D399, 0xFFF59E0B, 0xFFEF4444,
-                0xFF3D3730, 0xFF4F473E, 0xFF312C27,
-                0xFFF5EFE6, 0xFFA89F91, 0xFFFFFFFF),
+                0x00252321, 0xFF474340, 0xFF2C2A27, 0xFF1B1918,
+                0xF2211F1D, 0xFF1C1A18, 0xFF2B2926, 0xFF171614, 0xFF37342F,
+                0xF5312E2B, 0xFA3A3632, 0xFF141311, 0xFFDDA04A,
+                0xFF94601C, 0xFFD9A760, 0xFF7DAE84, 0xFFD9A54A, 0xFFDC6B64,
+                0xFF37342F, 0xFF45413B, 0xFF2E2B28,
+                0xFFDFDCD7, 0xFF9F9991, 0xFFF6F4F1),
         MIDNIGHT_VIOLET("Midnight Violet",
-                0x00151321, 0xFF3F3859, 0xFF211D33, 0xFF100E1B,
-                0xF2171424, 0xFF12101D, 0xFF221E34, 0xFF151221, 0xFF362F52,
-                0xF5242036, 0xFA2E2945, 0xFF0E0C17, 0xFFC084FC,
-                0xFF7C3AED, 0xFFA78BFA, 0xFF10B981, 0xFFF59E0B, 0xFFF43F5E,
-                0xFF302A47, 0xFF40385E, 0xFF27223B,
-                0xFFF3EFFB, 0xFFA69DC4, 0xFFFFFFFF),
+                0x00232228, 0xFF43414B, 0xFF2A2930, 0xFF19181D,
+                0xF2201F24, 0xFF1B1A1F, 0xFF2A292F, 0xFF161519, 0xFF36343D,
+                0xF5302E36, 0xFA393740, 0xFF131216, 0xFFA99BDB,
+                0xFF6A5CA8, 0xFFA99BDB, 0xFF6DAE84, 0xFFD9A54A, 0xFFDC6B64,
+                0xFF35333C, 0xFF434049, 0xFF2D2C33,
+                0xFFDDDCE1, 0xFF9C99A4, 0xFFF4F3F7),
         EMERALD_NOIR("Emerald Noir",
-                0x00131B18, 0xFF344A40, 0xFF1D2924, 0xFF0E1412,
-                0xF2161F1C, 0xFF111815, 0xFF202D28, 0xFF131C18, 0xFF2D4038,
-                0xF523302B, 0xFA2C3D36, 0xFF0D1210, 0xFF34D399,
-                0xFF059669, 0xFF34D399, 0xFF10B981, 0xFFFBBF24, 0xFFEF4444,
-                0xFF293A33, 0xFF364D43, 0xFF212E28,
-                0xFFECFDF5, 0xFF94B0A3, 0xFFFFFFFF);
+                0x00202422, 0xFF3E4541, 0xFF272B29, 0xFF171A18,
+                0xF21D211F, 0xFF191C1A, 0xFF272B29, 0xFF141715, 0xFF323835,
+                0xF52C312E, 0xFA353B37, 0xFF121413, 0xFF7DB898,
+                0xFF2F7657, 0xFF7DB898, 0xFF7DB898, 0xFFD9A54A, 0xFFDC6B64,
+                0xFF313733, 0xFF3F4642, 0xFF2A2F2C,
+                0xFFDADFDC, 0xFF979E9A, 0xFFF3F6F4);
 
         public final String label;
         public final int canvasBgRgb;
@@ -190,13 +224,13 @@ public final class UITheme {
 
     public enum AccentPreset {
         THEME_DEFAULT("Default", 0, 0),
-        BLUE("Blue", 0xFF3B82F6, 0xFF60A5FA),
-        ORANGE("Orange", 0xFFD97706, 0xFFF59E0B),
-        EMERALD("Emerald", 0xFF10B981, 0xFF34D399),
-        VIOLET("Violet", 0xFF8B5CF6, 0xFFA78BFA),
-        ROSE("Rose", 0xFFE11D48, 0xFFFB7185),
-        GOLD("Gold", 0xFFCA8A04, 0xFFFACC15),
-        CYAN("Cyan", 0xFF0891B2, 0xFF22D3EE);
+        BLUE("Blue", 0xFF3A6DB5, 0xFF7FA6DB),
+        ORANGE("Orange", 0xFFA35A1E, 0xFFE0A06A),
+        EMERALD("Emerald", 0xFF2F7657, 0xFF7DB898),
+        VIOLET("Violet", 0xFF6A5CA8, 0xFFA99BDB),
+        ROSE("Rose", 0xFFB03A56, 0xFFE08A9E),
+        GOLD("Gold", 0xFF85691A, 0xFFD3B65C),
+        CYAN("Cyan", 0xFF24728F, 0xFF6FB4CC);
 
         public final String label;
         public final int primary;
@@ -357,7 +391,7 @@ public final class UITheme {
     public static final int WIRE_SHADOW = 0x55000000;
     public static final int TEXT_PRIMARY = BLENDER_TEXT_PRIMARY;
     public static final int TEXT_MUTED = BLENDER_TEXT_MUTED;
-    public static final int TEXT_HIGHLIGHT = 0xFF6A9CE8;
+    public static final int TEXT_HIGHLIGHT = 0xFF7FA6DB;
     public static final int ACCENT_PRIMARY = BLENDER_SLIDER_FILL;
     public static final int ACCENT_SUCCESS = 0xFF3D9A6B;
     public static final int ACCENT_WARNING = 0xFFE5A032;

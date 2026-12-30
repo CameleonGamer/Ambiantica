@@ -1,8 +1,13 @@
+/*
+ * Modified with the assistance of an AI (Claude): interface redesign.
+ * Original implementation, architecture and source: https://github.com/CameleonGamer/Ambiantica
+ */
 package com.ambiantica.ui;
 
 import com.ambiantica.core.graph.Pin;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 
 /**
@@ -14,6 +19,7 @@ public final class SocketWidget {
     private Text cachedLabel;
     private int cachedMaxLogicalWidth = -1;
     private String cachedPinName = null;
+    private Style cachedStyle = null;
 
     // Last rendered screen coordinates (updated during draw)
     private float lastScreenX;
@@ -73,7 +79,7 @@ public final class SocketWidget {
         DrawUtils.drawCircle(ctx, cx, cy, rad, pin.getType().getColorRgba());
 
         if (!collapsed && maxLabelLogicalW >= 12) {
-            Text lbl = getTrimmedLabel(tr, maxLabelLogicalW);
+            Text lbl = getTrimmedLabel(tr, maxLabelLogicalW, UITheme.canvasStyle(textScale));
             int textY = Math.round(cy - 4.0f * textScale);
             if (pin.isInput()) {
                 DrawUtils.drawScaledText(ctx, tr, lbl, Math.round(cx + rad + 5.0f), textY, textScale, theme.textPrimary, false);
@@ -89,13 +95,13 @@ public final class SocketWidget {
         return Math.hypot(mouseX - lastScreenX, mouseY - lastScreenY) <= Math.max(8.0f, lastRadius + 4.0f);
     }
 
-    private Text getTrimmedLabel(TextRenderer tr, int maxLogicalW) {
+    private Text getTrimmedLabel(TextRenderer tr, int maxLogicalW, Style style) {
         String name = pin.getName();
-        if (cachedLabel == null || !name.equals(cachedPinName) || cachedMaxLogicalWidth != maxLogicalW) {
+        if (cachedLabel == null || !name.equals(cachedPinName) || cachedMaxLogicalWidth != maxLogicalW || cachedStyle != style) {
+            cachedStyle = style;
             cachedPinName = name;
             cachedMaxLogicalWidth = maxLogicalW;
-            String trimmed = tr.trimToWidth(name, maxLogicalW);
-            cachedLabel = Text.literal(trimmed).setStyle(UITheme.STUDIO_STYLE);
+            cachedLabel = DrawUtils.fitStyled(tr, name, maxLogicalW, style);
         }
         return cachedLabel;
     }

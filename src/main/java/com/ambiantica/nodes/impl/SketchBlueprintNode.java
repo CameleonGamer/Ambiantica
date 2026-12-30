@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.nodes.impl;
 
 import com.ambiantica.core.compiler.CompilerContext;
@@ -144,7 +145,18 @@ public class SketchBlueprintNode extends Node {
                 ? "vec2 patUv = ambWsTriplanarUv(coord, dC);\n        vec2 gUV = patUv * max(hatchScale, 2.0) * 0.125;"
                 : "vec2 gUV = coord * vec2(aspectRatio, 1.0) * max(hatchScale, 2.0);";
         String scExpr = isWorld
-                ? "vec2 sc = ambWsTriplanarUv(coord, dC) * max(hatchScale, 4.0) * 0.75;"
+                ? """
+                vec2 sc;
+                    if (dC >= 0.999995) {
+                        // The sky has no surface: a stereographic map of the view direction keeps strokes even and world-anchored
+                        vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * ambWsViewPos(coord, 0.9999));
+                        sc = skyDir.xz / (1.0 + abs(skyDir.y)) * max(hatchScale, 4.0) * 2.5;
+                    } else {
+                        sc = ambWsTriplanarUv(coord, dC) * max(hatchScale, 4.0) * 0.75;
+                    }
+                    // Halve the density until a stroke covers several pixels, so far or grazing surfaces do not shimmer
+                    float strokeStep = max(fwidth(sc.x + sc.y), fwidth(sc.x - sc.y));
+                    sc *= exp2(-clamp(ceil(log2(max(strokeStep, 0.0001) / 0.8)), 0.0, 10.0));"""
                 : "vec2 sc = coord * vec2(aspectRatio, 1.0) * max(hatchScale, 4.0) * 6.0;";
         return """
                 vec3 %s(sampler2D tex, vec2 coord, vec3 baseRgb, vec3 inkCol, vec3 paperCol,
@@ -166,8 +178,9 @@ public class SketchBlueprintNode extends Node {
                     float dU = %s;
                     float edgeD = (abs(dR - dC) + abs(dU - dC)) * 90.0;
 
-                    float edge = clamp((edgeCol * 1.4 + edgeD) * edgeStr, 0.0, 1.0);
                     float luma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
+                    // At night colors differ by very little: compare them relative to the local brightness so outlines survive
+                    float edge = clamp((edgeCol * 1.4 / clamp(luma * 5.0, 0.15, 1.0) + edgeD) * edgeStr, 0.0, 1.0);
 
                     if (mode == 2) {
                         %s
@@ -180,9 +193,11 @@ public class SketchBlueprintNode extends Node {
                         return mix(bpBg * (0.75 + luma * 0.45), bpLine, m);
                     }
                     %s
-                    float h1 = step(luma * 1.15, abs(sin(sc.x + sc.y)) * 0.85);
-                    float h2 = (mode == 1) ? step(luma * 1.45, abs(sin(sc.x - sc.y)) * 0.85) : 0.0;
-                    float hatch = clamp(max(h1, h2) * ((mode == 1) ? 0.55 : 0.38), 0.0, 0.8);
+                    // Darkness never closes the gaps between strokes completely, or a night scene becomes one flat gray
+                    float tone = luma + 0.30 * pow(1.0 - clamp(luma, 0.0, 1.0), 3.0);
+                    float h1 = step(tone * 1.15, abs(sin(sc.x + sc.y)) * 0.85);
+                    float h2 = (mode == 1) ? step(tone * 1.45, abs(sin(sc.x - sc.y)) * 0.85) : 0.0;
+                    float hatch = clamp(max(h1, h2) * ((mode == 1) ? 0.55 : 0.38), 0.0, 0.8) * ((dC >= 0.999995) ? 0.35 : 1.0);
                     float m = clamp(max(edge, hatch), 0.0, 1.0);
                     outMask = m;
                     return mix(paperCol * (0.90 + luma * 0.12), inkCol, m);

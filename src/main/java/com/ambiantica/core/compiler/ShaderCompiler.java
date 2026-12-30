@@ -1,3 +1,4 @@
+// Modified by AI (Claude) for Ambiantica bug fixes. Original source: https://github.com/CameleonGamer/Ambiantica
 package com.ambiantica.core.compiler;
 
 import com.ambiantica.core.graph.*;
@@ -370,8 +371,11 @@ public class ShaderCompiler {
             }
         }
         if (ctx.hasFeature(ShaderFeature.SHADOW_MAP)) {
-            fsh.append("const int shadowMapResolution = 2048;\n");
-            fsh.append("const float shadowDistance = 128.0;\n");
+            fsh.append("const int shadowMapResolution = 3072;\n");
+            fsh.append("const float shadowDistance = 256.0;\n");
+            // Iris' default depth range (-100..156) clips casters/receivers far away along the light direction
+            fsh.append("const float shadowNearPlane = -300.0;\n");
+            fsh.append("const float shadowFarPlane = 300.0;\n");
         }
         for (String c : ctx.getRequiredConstants()) {
             fsh.append(c).append("\n");
@@ -492,6 +496,11 @@ public class ShaderCompiler {
         }
         if (ctx.hasFeature(ShaderFeature.PBR_TEXTURES)) {
             sb.append("colortex7.clear=true\n");
+            // colortex7 alpha holds emission, not opacity: alpha blending would drop translucent surfaces' material.
+            // colortex8 keeps blending so emitters seen through water or glass still cast light.
+            for (String program : List.of("gbuffers_water", "gbuffers_entities", "gbuffers_hand", "gbuffers_hand_water")) {
+                sb.append("blend.").append(program).append(".colortex7=off\n");
+            }
         }
         if (ctx.hasFeature(ShaderFeature.CUSTOM_SUN)) {
             sb.append("sun=false\n");
